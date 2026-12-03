@@ -98,8 +98,21 @@
   .sub{margin-top:14px;font-family:'IBM Plex Mono',monospace;font-size:12px;letter-spacing:.14em;color:var(--muted);text-transform:uppercase}
   .price{margin-top:26px;font-weight:600;font-size:22px}
   .row{margin-top:26px}
-  .lab{font-family:'IBM Plex Mono',monospace;font-size:10px;letter-spacing:.22em;color:var(--muted);text-transform:uppercase;margin-bottom:10px;display:flex;justify-content:space-between;align-items:baseline;max-width:320px}
-  .sg{color:var(--ink);text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+  .lab{font-family:'IBM Plex Mono',monospace;font-size:10px;letter-spacing:.22em;color:var(--muted);text-transform:uppercase;margin-bottom:10px;display:flex;justify-content:space-between;align-items:center;max-width:320px}
+  .sg{color:var(--ink);cursor:pointer;border:1px solid var(--ink);border-radius:30px;padding:6px 12px;letter-spacing:.16em;transition:.15s}
+  .sg:hover{background:var(--ink);color:var(--bg)}
+
+  /* info */
+  .info{height:var(--vh);scroll-snap-align:start;display:flex;flex-direction:column;justify-content:center;padding:84px clamp(22px,5vw,90px) 34px}
+  .info .lab0{font-family:'IBM Plex Mono',monospace;font-size:12px;letter-spacing:.3em;color:var(--muted);text-transform:uppercase}
+  .info h2{margin-top:10px;font-weight:900;line-height:.92;letter-spacing:-.02em;font-size:clamp(34px,5vw,72px);text-transform:uppercase}
+  .igrid{margin-top:34px;display:grid;grid-template-columns:repeat(4,1fr);gap:30px}
+  .ib h4{font-family:'IBM Plex Mono',monospace;font-weight:500;font-size:11px;letter-spacing:.24em;color:var(--muted);text-transform:uppercase}
+  .ib p{margin-top:10px;font-size:14px;line-height:1.6}
+  .ib a{text-underline-offset:3px}
+  .foot{margin-top:44px;padding-top:18px;border-top:1px solid var(--line);display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px 24px;font-family:'IBM Plex Mono',monospace;font-size:10px;letter-spacing:.16em;color:var(--muted);text-transform:uppercase}
+  .foot a{margin-left:18px}
+  .foot a:first-child{margin-left:0}
   .chips{display:flex;gap:10px;flex-wrap:wrap}
   .chip{width:46px;height:46px;border-radius:10px;overflow:hidden;background:#fff;cursor:pointer;border:2px solid transparent;outline:1px solid var(--line);transition:transform .15s,border-color .15s}
   .chip:hover{transform:translateY(-2px)}
@@ -169,7 +182,13 @@
     .sub{display:none}
     .price{margin-top:8px;font-size:19px}
     .row{margin-top:14px}
-    .lab{max-width:none;margin-bottom:8px}
+    .lab{max-width:none;margin-bottom:8px;align-items:center}
+    .info{padding:66px 20px 24px}
+    .info h2{font-size:30px}
+    .igrid{grid-template-columns:1fr;gap:14px;margin-top:18px}
+    .ib h4{font-size:10px}
+    .ib p{margin-top:5px;font-size:12.5px;line-height:1.5}
+    .foot{margin-top:18px;padding-top:12px;font-size:9px}
     .chip{width:42px;height:42px}
     .add{margin-top:16px;width:100%;padding:15px 20px}
     .ship{margin-top:10px;font-size:9px}
@@ -224,6 +243,17 @@
     <h2 id="allh"></h2>
     <div class="grid" id="grid"></div>
   </div>
+  <div class="info" id="info">
+    <div class="lab0">Good to know</div>
+    <h2>Info</h2>
+    <div class="igrid">
+      <div class="ib"><h4>Shipping</h4><p>Every piece is made to order. Production takes 5–10 business days, then delivery is about 5–15 business days. Tracking is emailed when it ships. We ship worldwide.</p></div>
+      <div class="ib"><h4>Returns</h4><p>All sales are final. If your order arrives damaged or defective, email us within 7 days of delivery with your order number and photos.</p></div>
+      <div class="ib"><h4>Sizing</h4><p>Fits are oversized and boxy. Every piece has a size guide in inches next to the sizes. No refunds for sizing, so check it first.</p></div>
+      <div class="ib"><h4>Checkout + contact</h4><p>Secure checkout by Shopify. Questions about an order? <a href="mailto:team@1de1.co">team@1de1.co</a></p></div>
+    </div>
+    <div class="foot"><span>© 2026 1DE1 · Uno de Uno</span><span><a href="https://1de1.co/policies/shipping-policy" target="_blank" rel="noopener">Shipping policy</a><a href="https://1de1.co/policies/refund-policy" target="_blank" rel="noopener">Refund policy</a><a href="mailto:team@1de1.co">Contact</a></span></div>
+  </div>
 </div>
 
 <div class="modal" id="modal"><div class="panel">
@@ -275,14 +305,14 @@ function build(){
       <div class="copy">
         <div class="idx">0${i+1} <b>/ 0${PRODUCTS.length}</b></div>
         <h2 class="name">${p.short}</h2>
-        <div class="sub">${p.title}</div>
+        <div class="sub">${p.desc||''}</div>
         <div class="price">${money(p.price)}</div>
         <div class="row">
           <div class="lab"><span>Color —<span class="cname" id="cn${i}">${p.colors[0].name}</span></span></div>
           <div class="chips" id="ch${i}"></div>
         </div>
         <div class="row">
-          <div class="lab"><span>Size</span>${p.sizeChart?`<a class="sg" id="sg${i}">Size guide</a>`:''}</div>
+          <div class="lab"><span>Size</span>${p.sizeChart?`<a class="sg" id="sg${i}">Size guide ›</a>`:''}</div>
           <div class="sizes" id="sz${i}"></div>
         </div>
         <button class="add" id="add${i}" disabled>Select a size</button>
@@ -315,8 +345,9 @@ function build(){
     card.onclick=()=>s.scrollIntoView();
     grid.appendChild(card);
   });
+  deck.appendChild($('info'));   // info goes last, after the pieces
   const nav=$('nav');
-  const slides=[...document.querySelectorAll('.hero0,.all,.slide')];
+  const slides=[...document.querySelectorAll('.hero0,.all,.slide,.info')];
   slides.forEach((sl)=>{const b=document.createElement('b');b.onclick=()=>sl.scrollIntoView();nav.appendChild(b);});
   const obs=new IntersectionObserver(es=>{es.forEach(e=>{if(e.isIntersecting){const idx=slides.indexOf(e.target);
     nav.querySelectorAll('b').forEach((d,di)=>d.classList.toggle('on',di===idx));
