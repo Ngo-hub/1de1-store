@@ -4,6 +4,33 @@
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1"/>
 <title>1DE1 — A Moment In Time</title>
+<meta name="description" content="A Moment in Time. The new 1DE1 fall/winter drop, 5 pieces. Drops Dec 8.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="1DE1">
+<meta property="og:title" content="1DE1 — A Moment in Time">
+<meta property="og:description" content="The new fall/winter drop. 5 pieces. Drops Dec 8.">
+<meta property="og:url" content="https://1de1.shop/">
+<meta property="og:image" content="https://1de1.shop/drop/art/share.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://1de1.shop/drop/art/share.jpg">
+
+<!-- Meta Pixel -->
+<script>
+  !function(f,b,e,v,n,t,s)
+  {if(f.fbq)return;n=f.fbq=function(){n.callMethod?
+  n.callMethod.apply(n,arguments):n.queue.push(arguments)};
+  if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';
+  n.queue=[];t=b.createElement(e);t.async=!0;
+  t.src=v;s=b.getElementsByTagName(e)[0];
+  s.parentNode.insertBefore(t,s)}(window, document,'script',
+  'https://connect.facebook.net/en_US/fbevents.js');
+  fbq('init', '1587307689672693');
+  fbq('track', 'PageView');
+</script>
+<noscript><img height="1" width="1" style="display:none"
+  src="https://www.facebook.com/tr?id=1587307689672693&ev=PageView&noscript=1"/></noscript>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;600;800;900&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
@@ -41,6 +68,10 @@
   .notify input[type=email]:focus{border-color:var(--ink)}
   .notify input::placeholder{color:var(--muted)}
   .notify button,.shopnow{background:var(--ink);color:var(--bg);border:none;border-radius:40px;padding:14px 22px;font-family:'Archivo';font-weight:800;font-size:12px;letter-spacing:.12em;text-transform:uppercase;cursor:pointer;white-space:nowrap}
+  .nmsg{margin-top:22px;font-family:'IBM Plex Mono',monospace;font-size:12px;letter-spacing:.14em;line-height:1.6;text-transform:uppercase;display:none}
+  .nmsg.show{display:block}
+  .nerr{margin-top:10px;font-family:'IBM Plex Mono',monospace;font-size:11px;letter-spacing:.1em;color:#e2725b;text-transform:uppercase;min-height:14px}
+  .live .nmsg,.live .nerr{display:none}
   .shopnow{margin-top:26px;display:none}
   .live .cd,.live .notify{display:none}
   .live .shopnow{display:inline-block}
@@ -179,13 +210,12 @@
         <div class="u"><b id="cdS">00</b><span>SEC</span></div>
       </div>
     </div>
-    <form class="notify" id="notify" action="https://1de1.co/contact#contact_form" method="post" target="_blank" accept-charset="UTF-8">
-      <input type="hidden" name="form_type" value="customer">
-      <input type="hidden" name="utf8" value="✓">
-      <input type="hidden" name="contact[tags]" value="newsletter,drop-list">
-      <input type="email" name="contact[email]" required placeholder="Your email" autocomplete="email" aria-label="Email">
-      <button type="submit">Notify me</button>
+    <form class="notify" id="notify">
+      <input type="email" id="nemail" name="email" required placeholder="Your email" autocomplete="email" aria-label="Email">
+      <button type="submit" id="nbtn">Notify me</button>
     </form>
+    <div class="nerr" id="nerr"></div>
+    <div class="nmsg" id="nmsg">You're on the list.<br>We'll email you when it drops.</div>
     <button class="shopnow" id="shopnow">Shop the drop</button>
     </div>
   </div>
@@ -211,7 +241,11 @@ const DROP_AT=new Date('2026-12-08T00:00:00-05:00');   // midnight Eastern, star
 const DROP_WHEN='Drops Dec 8 · 12AM ET';
 /* ------------------------------------------------------------------------ */
 const ACCENT=['#c99a6b','#3f7d5a','#9aa0a8','#c0392b','#d1476b'];
-const CHECKOUT='https://1de1.co/cart/';
+const CHECKOUT='https://1de1.co/cart/';                 // Shopify cart link: /cart/VARIANT:QTY,VARIANT:QTY
+const KLAVIYO_PUBLIC_KEY='WKkFRp';                      // public key + list, same ones the Uni 001 page uses
+const KLAVIYO_LIST_ID='QNQJYU';
+const SIGNUP_SOURCE='1DE1 A Moment in Time drop list';
+function px(){try{if(window.fbq)fbq.apply(null,arguments);}catch(e){}}
 const PREVIEW=/[?&]preview\b/.test(location.search);    // add ?preview to the address to test checkout before the drop
 let PRODUCTS=[],sel=[],cart=[],slideEls=[];
 const $=id=>document.getElementById(id);
@@ -303,7 +337,8 @@ function refreshAdd(i){
   const btn=s.querySelector('#add'+i);
   if(!isLive()){btn.disabled=true;btn.textContent=DROP_WHEN;btn.onclick=null;return;}
   if(sel[i].size){btn.disabled=false;btn.textContent='Add to bag — '+money(p.price);
-    btn.onclick=()=>{const ex=cart.find(c=>c.id===sel[i].size);if(ex)ex.qty++;else cart.push({id:sel[i].size,qty:1});updateCart();toast('Added — tap BAG to check out');};}
+    btn.onclick=()=>{const ex=cart.find(c=>c.id===sel[i].size);if(ex)ex.qty++;else cart.push({id:sel[i].size,qty:1,price:parseFloat(p.price)});updateCart();toast('Added — tap BAG to check out');
+      px('track','AddToCart',{content_name:p.short,content_ids:[String(sel[i].size)],content_type:'product',value:parseFloat(p.price),currency:'USD'});};}
   else{btn.disabled=true;btn.textContent='Select a size';btn.onclick=null;}
 }
 function openGuide(p){
@@ -317,10 +352,27 @@ $('sgClose').onclick=()=>$('modal').classList.remove('show');
 $('modal').onclick=e=>{if(e.target===$('modal'))$('modal').classList.remove('show');};
 $('cart').onclick=()=>{
   if(!cart.length){toast(isLive()?'Bag is empty':DROP_WHEN);return;}
+  px('track','InitiateCheckout',{value:cart.reduce((a,c)=>a+c.price*c.qty,0),currency:'USD',num_items:cart.reduce((a,c)=>a+c.qty,0),content_ids:cart.map(c=>String(c.id))});
   location.href=CHECKOUT+cart.map(c=>c.id+':'+c.qty).join(',');
 };
 $('shopnow').onclick=()=>$('all').scrollIntoView();
-$('notify').addEventListener('submit',()=>{setTimeout(()=>toast('Finish signing up in the new tab'),300);});
+$('notify').addEventListener('submit',e=>{
+  e.preventDefault();
+  const email=($('nemail').value||'').trim(),btn=$('nbtn'),err=$('nerr');
+  if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)){err.textContent='Enter a valid email';return;}
+  err.textContent='';btn.disabled=true;btn.textContent='Sending…';
+  fetch('https://a.klaviyo.com/client/subscriptions/?company_id='+KLAVIYO_PUBLIC_KEY,{
+    method:'POST',
+    headers:{'Content-Type':'application/json','revision':'2024-10-15'},
+    body:JSON.stringify({data:{type:'subscription',
+      attributes:{custom_source:SIGNUP_SOURCE,profile:{data:{type:'profile',attributes:{email:email}}}},
+      relationships:{list:{data:{type:'list',id:KLAVIYO_LIST_ID}}}}})
+  }).then(r=>{
+    if(!r.ok)throw new Error('signup '+r.status);
+    $('notify').style.display='none';$('nmsg').classList.add('show');
+    px('track','Lead',{content_name:SIGNUP_SOURCE});
+  }).catch(()=>{btn.disabled=false;btn.textContent='Notify me';err.textContent='Did not go through. Try again.';});
+});
 
 /* countdown: flips the page to live by itself when it hits zero */
 let wasLive=null;
