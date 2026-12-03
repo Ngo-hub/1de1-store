@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1"/>
-<title>1DE1 — Drop 002</title>
+<title>1DE1 — A Moment In Time</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;600;800;900&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
@@ -23,10 +23,14 @@
   .deck::-webkit-scrollbar{display:none}
 
   /* intro */
-  .hero0{height:var(--vh);scroll-snap-align:start;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;position:relative;padding:0 22px}
-  .hero0 .big{font-weight:900;font-size:clamp(60px,15vw,220px);line-height:.86;letter-spacing:-.03em}
+  .hero0{height:var(--vh);scroll-snap-align:start;display:grid;grid-template-columns:1fr 1fr;align-items:center;gap:clamp(20px,4vw,70px);position:relative;padding:70px clamp(26px,6vw,110px) 40px;overflow:hidden}
+  .art{position:relative;display:flex;align-items:center;justify-content:center;height:100%;min-height:0}
+  .art::before{content:'';position:absolute;width:70%;aspect-ratio:1;border-radius:50%;background:#c8792e;filter:blur(110px);opacity:.26;pointer-events:none}
+  .art img{position:relative;display:block;width:auto;height:auto;max-height:calc(var(--vh)*.78);max-width:100%;object-fit:contain;filter:drop-shadow(0 40px 50px rgba(0,0,0,.6))}
+  .intro{display:flex;flex-direction:column;align-items:flex-start;min-width:0}
+  .hero0 .big{font-weight:900;font-size:clamp(48px,7.2vw,130px);line-height:.88;letter-spacing:-.03em;text-transform:uppercase}
   .hero0 .tag{margin-top:22px;font-family:'IBM Plex Mono',monospace;font-size:12px;letter-spacing:.4em;color:var(--muted);text-transform:uppercase}
-  .cd{margin-top:34px;display:flex;flex-direction:column;align-items:center;gap:12px}
+  .cd{margin-top:34px;display:flex;flex-direction:column;align-items:flex-start;gap:12px}
   .cd .when{font-family:'IBM Plex Mono',monospace;font-size:11px;letter-spacing:.3em;text-transform:uppercase}
   .cd .clock{display:flex;gap:10px}
   .cd .u{min-width:62px;padding:12px 8px 9px;border:1px solid var(--line);border-radius:10px}
@@ -108,8 +112,19 @@
 
   @media(max-width:820px){
     .bar{padding:16px 20px}
-    .cd .u{min-width:58px}
-    .notify{flex-direction:column}
+    .bar .fw{display:none}
+    .hero0{grid-template-columns:1fr;grid-template-rows:auto auto;align-content:center;justify-items:center;text-align:center;gap:14px;padding:58px 20px 48px}
+    .art{height:auto}
+    .art img{max-height:calc(var(--vh)*.40)}
+    .intro{align-items:center;width:100%}
+    .hero0 .big{font-size:clamp(38px,12.5vw,64px)}
+    .hero0 .tag{margin-top:12px;font-size:10px;letter-spacing:.24em}
+    .cd{align-items:center;margin-top:18px;gap:10px}
+    .cd .u{min-width:58px;padding:10px 8px 8px}
+    .cd .u b{font-size:24px}
+    .notify{margin-top:16px}
+    .notify button{padding:14px 18px}
+    .shopnow{margin-top:20px}
     .all{padding:72px 20px 24px}
     .grid{grid-template-columns:repeat(3,1fr);gap:10px;margin-top:20px}
     .card .cn{font-size:10px;margin-top:8px}
@@ -131,6 +146,7 @@
     .nav{display:none}
   }
   @media(max-width:820px) and (max-height:700px){
+    .art img{max-height:calc(var(--vh)*.33)}
     .stage{height:calc(var(--vh)*.27)}
     .stage img.hero{max-height:calc(var(--vh)*.27)}
     .row{margin-top:10px}
@@ -150,6 +166,8 @@
 
 <div class="deck" id="deck">
   <div class="hero0" id="hero0">
+    <div class="art"><img src="/drop/art/famous.webp" srcset="/drop/art/famous-sm.webp 520w, /drop/art/famous.webp 1000w" sizes="(max-width:820px) 60vw, 42vw" width="1000" height="1310" alt="A Moment in Time collage artwork"></div>
+    <div class="intro">
     <div class="big" id="bigname"></div>
     <div class="tag" id="introtag">1DE1 — FALL / WINTER</div>
     <div class="cd" id="cd">
@@ -166,9 +184,10 @@
       <input type="hidden" name="utf8" value="✓">
       <input type="hidden" name="contact[tags]" value="newsletter,drop-list">
       <input type="email" name="contact[email]" required placeholder="Your email" autocomplete="email" aria-label="Email">
-      <button type="submit">Get the drop alert</button>
+      <button type="submit">Notify me</button>
     </form>
     <button class="shopnow" id="shopnow">Shop the drop</button>
+    </div>
   </div>
   <div class="all" id="all">
     <div class="lab0">The collection</div>
@@ -185,8 +204,9 @@
 </div></div>
 
 <script>
-/* ---- Drop settings: change these three lines to rename or reschedule ---- */
-const DROP_NAME='DROP 002';
+/* ---- Drop settings: change these lines to rename or reschedule ---- */
+const DROP_NAME='A MOMENT IN TIME';
+const DROP_LINES=['A MOMENT','IN TIME'];               // how the name breaks on the big title
 const DROP_AT=new Date('2026-12-08T00:00:00-05:00');   // midnight Eastern, start of Dec 8
 const DROP_WHEN='Drops Dec 8 · 12AM ET';
 /* ------------------------------------------------------------------------ */
@@ -200,8 +220,8 @@ function money(v){return '$'+parseFloat(v).toFixed(0);}
 function toast(t){const e=$('toast');e.textContent=t;e.classList.add('show');clearTimeout(e._t);e._t=setTimeout(()=>e.classList.remove('show'),2200);}
 function updateCart(){const n=cart.reduce((a,c)=>a+c.qty,0);$('cart').textContent='BAG ('+n+')';}
 
-$('bigname').innerHTML=DROP_NAME.split(' ').join('<br>');
-$('barmeta').textContent=DROP_NAME+' / FALL·WINTER';
+$('bigname').innerHTML=DROP_LINES.join('<br>');
+$('barmeta').innerHTML=DROP_NAME+'<span class="fw"> / FALL·WINTER</span>';
 document.title='1DE1 — '+DROP_NAME.replace(/\w\S*/g,w=>w[0]+w.slice(1).toLowerCase());
 $('when').textContent=DROP_WHEN;
 
