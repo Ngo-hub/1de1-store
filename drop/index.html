@@ -52,7 +52,7 @@
   /* intro */
   .hero0{height:var(--vh);scroll-snap-align:start;display:grid;grid-template-columns:1fr 1fr;align-items:center;gap:clamp(20px,4vw,70px);position:relative;padding:70px clamp(26px,6vw,110px) 40px;overflow:hidden}
   .art{position:relative;display:flex;align-items:center;justify-content:center;height:100%;min-height:0}
-  .art::before{content:'';position:absolute;width:70%;aspect-ratio:1;border-radius:50%;background:#c8792e;filter:blur(110px);opacity:.26;pointer-events:none}
+  .art::before{content:'';position:absolute;width:70%;aspect-ratio:1;border-radius:50%;background:radial-gradient(circle,#c8792e 0%,rgba(200,121,46,0) 70%);opacity:.34;pointer-events:none}
   .art img{position:relative;display:block;width:auto;height:auto;max-height:calc(var(--vh)*.78);max-width:100%;object-fit:contain;filter:drop-shadow(0 40px 50px rgba(0,0,0,.6))}
   .intro{display:flex;flex-direction:column;align-items:flex-start;min-width:0}
   .hero0 .big{font-weight:900;font-size:clamp(48px,7.2vw,130px);line-height:.88;letter-spacing:-.03em;text-transform:uppercase}
@@ -90,7 +90,7 @@
 
   /* product slides */
   section.slide{height:var(--vh);scroll-snap-align:start;position:relative;display:grid;grid-template-columns:1.05fr .95fr;align-items:center;padding:0 clamp(26px,5vw,90px);overflow:hidden}
-  .glow{position:absolute;width:78vh;height:78vh;border-radius:50%;right:8%;top:50%;transform:translateY(-50%);filter:blur(90px);opacity:.5;z-index:0;pointer-events:none}
+  .glow{position:absolute;width:78vh;height:78vh;border-radius:50%;right:8%;top:50%;transform:translateY(-50%);opacity:.5;z-index:0;pointer-events:none}
   .copy{position:relative;z-index:2;max-width:560px}
   .idx{font-family:'IBM Plex Mono',monospace;font-size:12px;letter-spacing:.3em;color:var(--muted);margin-bottom:22px}
   .idx b{color:var(--ink)}
@@ -175,7 +175,7 @@
     .card .cp{font-size:10px}
     section.slide{grid-template-columns:1fr;grid-template-rows:auto 1fr;padding:64px 20px 16px;align-content:start}
     .stage{order:-1;height:calc(var(--vh)*.33)}
-    .stage img.hero{max-height:calc(var(--vh)*.33)}
+    .stage img.hero{max-height:calc(var(--vh)*.33);filter:none}
     .glow{right:50%;top:22%;transform:translate(50%,-50%);width:60vh;height:60vh}
     .idx{margin-bottom:8px;font-size:10px}
     .name{font-size:clamp(30px,10vw,52px)}
@@ -300,7 +300,7 @@ function build(){
     const s=document.createElement('section');
     s.className='slide';s.style.setProperty('--acc',acc);
     s.innerHTML=`
-      <div class="glow" style="background:${acc}"></div>
+      <div class="glow" style="background:radial-gradient(circle,${acc} 0%,transparent 70%)"></div>
       <div class="bignum">0${i+1}</div>
       <div class="copy">
         <div class="idx">0${i+1} <b>/ 0${PRODUCTS.length}</b></div>
@@ -318,12 +318,12 @@ function build(){
         <button class="add" id="add${i}" disabled>Select a size</button>
         <div class="ship">Made to order · ships in 5–10 business days · all sales final<br><a href="https://1de1.co/policies/shipping-policy" target="_blank" rel="noopener">Shipping</a> · <a href="https://1de1.co/policies/refund-policy" target="_blank" rel="noopener">Returns</a></div>
       </div>
-      <div class="stage"><img class="hero" id="img${i}" src="${p.colors[0].cut||p.hero}" alt="${p.short}"><div class="flip" id="flip${i}">↺ tap to see back</div></div>`;
+      <div class="stage"><img class="hero" id="img${i}" src="${p.colors[0].cut||p.hero}" alt="${p.short}" decoding="async"><div class="flip" id="flip${i}">↺ tap to see back</div></div>`;
     deck.appendChild(s);slideEls[i]=s;
     const ch=s.querySelector('#ch'+i);
     p.colors.forEach((c,ci)=>{
       const b=document.createElement('div');b.className='chip'+(ci===0?' on':'');
-      b.innerHTML=`<img src="${c.front}" alt="${c.name}">`;
+      b.innerHTML=`<img src="${thumb(c.front)}" alt="${c.name}" loading="lazy" decoding="async">`;
       b.firstChild.onerror=function(){this.onerror=null;if(c.cut)this.src=c.cut;};
       b.onclick=()=>{sel[i].color=ci;sel[i].size=null;sel[i].back=false;
         ch.querySelectorAll('.chip').forEach(x=>x.classList.remove('on'));b.classList.add('on');
@@ -421,7 +421,8 @@ function tick(){
 }
 tick();setInterval(tick,1000);
 
-function preload(){PRODUCTS.forEach(p=>{const u=[p.hero];p.colors.forEach(c=>{u.push(c.cut,c.backcut);});u.forEach(src=>{if(src){const im=new Image();im.decoding='async';im.src=src;}});});}
+function thumb(u){return /cdn.shopify.com/.test(u||'')?u+(u.includes('?')?'&':'?')+'width=160':u;}
+function preload(){const first=[],rest=[];PRODUCTS.forEach(p=>{p.colors.forEach((c,ci)=>{(ci===0?first:rest).push(c.cut);rest.push(c.backcut);});});const q=first.concat(rest).filter(Boolean);(function next(){const src=q.shift();if(!src)return;const im=new Image();im.decoding='async';im.onload=im.onerror=next;im.src=src;})();}
 fetch('/drop/rack-data.json?v='+Date.now()).then(r=>r.json()).then(d=>{PRODUCTS=d;build();wasLive=null;tick();preload();});
 </script>
 </body>
