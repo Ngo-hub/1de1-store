@@ -324,6 +324,7 @@ function build(){
     p.colors.forEach((c,ci)=>{
       const b=document.createElement('div');b.className='chip'+(ci===0?' on':'');
       b.innerHTML=`<img src="${c.front}" alt="${c.name}">`;
+      b.firstChild.onerror=function(){this.onerror=null;if(c.cut)this.src=c.cut;};
       b.onclick=()=>{sel[i].color=ci;sel[i].size=null;sel[i].back=false;
         ch.querySelectorAll('.chip').forEach(x=>x.classList.remove('on'));b.classList.add('on');
         s.querySelector('#cn'+i).textContent=c.name;
