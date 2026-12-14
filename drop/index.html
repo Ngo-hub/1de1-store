@@ -97,6 +97,8 @@
   .name{font-weight:900;line-height:.92;letter-spacing:-.02em;font-size:clamp(38px,6vw,86px);text-transform:uppercase}
   .sub{margin-top:14px;font-family:'IBM Plex Mono',monospace;font-size:12px;letter-spacing:.14em;color:var(--muted);text-transform:uppercase}
   .price{margin-top:26px;font-weight:600;font-size:22px}
+  .bundle{margin-top:12px;display:inline-block;padding:8px 13px;border:1px solid var(--acc,#c8792e);border-radius:999px;background:transparent;color:var(--ink);font-family:'IBM Plex Mono',monospace;font-size:11px;letter-spacing:.08em;text-transform:uppercase;line-height:1.4;text-align:left;cursor:pointer}
+  .bundle b{color:var(--acc,#c8792e)}
   .row{margin-top:26px}
   .lab{font-family:'IBM Plex Mono',monospace;font-size:10px;letter-spacing:.22em;color:var(--muted);text-transform:uppercase;margin-bottom:10px;display:flex;justify-content:space-between;align-items:center;max-width:320px}
   .sg{color:var(--ink);cursor:pointer;border:1px solid var(--ink);border-radius:30px;padding:6px 12px;letter-spacing:.16em;transition:.15s}
@@ -181,6 +183,7 @@
     .name{font-size:clamp(30px,10vw,52px)}
     .sub{display:none}
     .price{margin-top:8px;font-size:19px}
+    .bundle{margin-top:8px;font-size:9.5px;padding:7px 11px}
     .row{margin-top:14px}
     .lab{max-width:none;margin-bottom:8px;align-items:center}
     .info{padding:66px 20px 24px}
@@ -289,6 +292,14 @@ $('barmeta').innerHTML=DROP_NAME+'<span class="fw"> / FALL·WINTER</span>';
 document.title='1DE1 — '+DROP_NAME.replace(/\w\S*/g,w=>w[0]+w.slice(1).toLowerCase());
 $('when').textContent=DROP_WHEN;
 
+// Holiday Bundle: Reflection Sweats + either hoodie for one set price. The discount itself lives in Shopify (automatic Buy X get Y).
+const BUNDLE={name:'Holiday Bundle',price:145,pants:'Reflection Sweats',tops:['Fleece Zip Hoodie','Chunky-Zip Hoodie']};
+function bundleHTML(p){const isTop=BUNDLE.tops.includes(p.short),isPants=p.short===BUNDLE.pants;if(!isTop&&!isPants)return '';
+  const pants=PRODUCTS.find(q=>q.short===BUNDLE.pants),top=PRODUCTS.find(q=>BUNDLE.tops.includes(q.short));if(!pants||!top)return '';
+  const save=Math.round(parseFloat(pants.price)+parseFloat(top.price)-BUNDLE.price);
+  const what=isTop?'add the sweats':'add either hoodie';
+  return '<button class="bundle" data-go="'+(isTop?BUNDLE.pants:BUNDLE.tops[0])+'">'+BUNDLE.name+' · '+what+', set for <b>$'+BUNDLE.price+'</b>'+(save>0?' (save $'+save+')':'')+' ›</button>';}
+document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('.bundle');if(!b)return;const i=PRODUCTS.findIndex(q=>q.short===b.dataset.go);if(i>-1&&slideEls[i])slideEls[i].scrollIntoView();});
 function build(){
   const deck=$('deck');
   $('introtag').textContent='1DE1 — FALL / WINTER — '+PRODUCTS.length+' PIECES';
@@ -306,7 +317,7 @@ function build(){
         <div class="idx">0${i+1} <b>/ 0${PRODUCTS.length}</b></div>
         <h2 class="name">${p.short}</h2>
         <div class="sub">${p.desc||''}</div>
-        <div class="price">${money(p.price)}</div>
+        <div class="price">${money(p.price)}</div>${bundleHTML(p)}
         <div class="row">
           <div class="lab"><span>Color —<span class="cname" id="cn${i}">${p.colors[0].name}</span></span></div>
           <div class="chips" id="ch${i}"></div>
