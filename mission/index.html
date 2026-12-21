@@ -1,0 +1,442 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>1DE1 — Mission Control</title>
+<link href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@300;400;500;600;700&family=Share+Tech+Mono&display=swap" rel="stylesheet">
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: #0b0e12;
+    color: #e8e6e1;
+    font-family: 'Rajdhani', sans-serif;
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .wrap { width: 100%; max-width: 900px; padding: 24px; }
+
+  /* ── Auth screen ── */
+  #auth {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 20px;
+  }
+
+  .logo {
+    font-family: 'Rajdhani', sans-serif;
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 0.25em;
+    color: #6b7280;
+    text-transform: uppercase;
+  }
+
+  .auth-box {
+    background: #14181d;
+    border: 1px solid rgba(255,255,255,0.08);
+    border-radius: 8px;
+    padding: 32px;
+    width: 100%;
+    max-width: 340px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+
+  .auth-box h2 {
+    font-size: 18px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #e8e6e1;
+  }
+
+  input[type="password"] {
+    background: #0b0e12;
+    border: 1px solid rgba(255,255,255,0.12);
+    border-radius: 6px;
+    color: #e8e6e1;
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 15px;
+    padding: 10px 14px;
+    width: 100%;
+    outline: none;
+    transition: border-color 0.15s;
+  }
+
+  input[type="password"]:focus {
+    border-color: rgba(255,255,255,0.35);
+  }
+
+  button {
+    background: #e8e6e1;
+    color: #0b0e12;
+    border: none;
+    border-radius: 6px;
+    font-family: 'Rajdhani', sans-serif;
+    font-size: 14px;
+    font-weight: 700;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    padding: 10px 20px;
+    cursor: pointer;
+    transition: opacity 0.15s;
+  }
+
+  button:hover { opacity: 0.85; }
+  button:disabled { opacity: 0.4; cursor: not-allowed; }
+
+  .err { color: #e0555f; font-size: 13px; font-weight: 500; }
+
+  /* ── Dashboard ── */
+  #dashboard { display: none; flex-direction: column; gap: 24px; }
+
+  .header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-bottom: 16px;
+    border-bottom: 1px solid rgba(255,255,255,0.08);
+  }
+
+  .header h1 {
+    font-size: 20px;
+    font-weight: 700;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+  }
+
+  .header .ts {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 12px;
+    color: #6b7280;
+  }
+
+  .section-label {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    color: #6b7280;
+    margin-bottom: 12px;
+  }
+
+  /* ── KPI grid ── */
+  .kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 12px;
+  }
+
+  .kpi {
+    background: #14181d;
+    border: 1px solid rgba(255,255,255,0.08);
+    border-radius: 8px;
+    padding: 20px 16px;
+  }
+
+  .kpi .label {
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    color: #6b7280;
+    margin-bottom: 8px;
+  }
+
+  .kpi .value {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 26px;
+    color: #e8e6e1;
+  }
+
+  .kpi .sub {
+    font-size: 12px;
+    color: #6b7280;
+    margin-top: 4px;
+  }
+
+  /* ── Ad table ── */
+  .ad-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+  }
+
+  .ad-table th {
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    color: #6b7280;
+    text-align: left;
+    padding: 8px 12px;
+    border-bottom: 1px solid rgba(255,255,255,0.08);
+  }
+
+  .ad-table td {
+    padding: 10px 12px;
+    border-bottom: 1px solid rgba(255,255,255,0.04);
+    color: #c8c5be;
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 12px;
+  }
+
+  .ad-table tr:last-child td { border-bottom: none; }
+
+  .ad-table tr:hover td { background: rgba(255,255,255,0.02); }
+
+  .roas-good { color: #2fae7a; }
+  .roas-warn { color: #f59e0b; }
+  .roas-bad  { color: #e0555f; }
+
+  .ad-name { color: #e8e6e1; font-family: 'Rajdhani', sans-serif; font-size: 13px; font-weight: 500; max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  /* ── Summary row under ads ── */
+  .ad-summary {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 12px;
+    margin-top: 12px;
+  }
+
+  .ad-summary .kpi { padding: 14px 16px; }
+  .ad-summary .kpi .value { font-size: 20px; }
+
+  .table-wrap {
+    background: #14181d;
+    border: 1px solid rgba(255,255,255,0.08);
+    border-radius: 8px;
+    overflow: hidden;
+  }
+
+  .refresh-btn {
+    background: transparent;
+    color: #6b7280;
+    border: 1px solid rgba(255,255,255,0.12);
+    font-size: 12px;
+    padding: 6px 12px;
+  }
+
+  .refresh-btn:hover { color: #e8e6e1; border-color: rgba(255,255,255,0.3); opacity: 1; }
+
+  .empty { padding: 24px; text-align: center; color: #6b7280; font-size: 13px; }
+
+  @media (max-width: 600px) {
+    .kpi-grid { grid-template-columns: repeat(2, 1fr); }
+    .ad-summary { grid-template-columns: repeat(2, 1fr); }
+    .ad-table th:nth-child(n+5), .ad-table td:nth-child(n+5) { display: none; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <!-- Auth -->
+  <div id="auth">
+    <div class="logo">1DE1 Clothing</div>
+    <div class="auth-box">
+      <h2>Mission Control</h2>
+      <input type="password" id="pc" placeholder="Passcode" autocomplete="current-password">
+      <button id="enter-btn" onclick="enter()">Enter</button>
+      <div class="err" id="auth-err"></div>
+    </div>
+  </div>
+
+  <!-- Dashboard -->
+  <div id="dashboard">
+    <div class="header">
+      <h1>Mission Control</h1>
+      <div style="display:flex;align-items:center;gap:12px;">
+        <span class="ts" id="ts"></span>
+        <button class="refresh-btn" onclick="load()">Refresh</button>
+      </div>
+    </div>
+
+    <!-- Sales -->
+    <div>
+      <div class="section-label">Sales — Today</div>
+      <div class="kpi-grid">
+        <div class="kpi">
+          <div class="label">Revenue</div>
+          <div class="value" id="s-rev">—</div>
+        </div>
+        <div class="kpi">
+          <div class="label">Orders</div>
+          <div class="value" id="s-ord">—</div>
+        </div>
+        <div class="kpi">
+          <div class="label">AOV</div>
+          <div class="value" id="s-aov">—</div>
+          <div class="sub">avg order value</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Ad summary -->
+    <div>
+      <div class="section-label">Ads — Today (Account Total)</div>
+      <div class="ad-summary">
+        <div class="kpi">
+          <div class="label">Spend</div>
+          <div class="value" id="a-spend">—</div>
+        </div>
+        <div class="kpi">
+          <div class="label">Purchases</div>
+          <div class="value" id="a-pur">—</div>
+        </div>
+        <div class="kpi">
+          <div class="label">Revenue</div>
+          <div class="value" id="a-rev">—</div>
+        </div>
+        <div class="kpi">
+          <div class="label">ROAS</div>
+          <div class="value" id="a-roas">—</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Per-ad table -->
+    <div>
+      <div class="section-label">Per Ad</div>
+      <div class="table-wrap">
+        <table class="ad-table">
+          <thead>
+            <tr>
+              <th>Ad</th>
+              <th>Spend</th>
+              <th>Clicks</th>
+              <th>CTR</th>
+              <th>Purchases</th>
+              <th>ROAS</th>
+            </tr>
+          </thead>
+          <tbody id="ad-rows">
+            <tr><td colspan="6" class="empty">Loading…</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div style="text-align:right;">
+      <button class="refresh-btn" onclick="logout()" style="color:#e0555f;border-color:rgba(224,85,95,0.3);">Log out</button>
+    </div>
+  </div>
+
+</div>
+
+<script>
+  let _passcode = '';
+
+  document.getElementById('pc').addEventListener('keydown', e => {
+    if (e.key === 'Enter') enter();
+  });
+
+  async function enter() {
+    const pc = document.getElementById('pc').value.trim();
+    if (!pc) return;
+    document.getElementById('enter-btn').disabled = true;
+    document.getElementById('auth-err').textContent = '';
+
+    const ok = await fetchData(pc);
+    if (ok) {
+      _passcode = pc;
+      document.getElementById('auth').style.display = 'none';
+      document.getElementById('dashboard').style.display = 'flex';
+    } else {
+      document.getElementById('auth-err').textContent = 'Wrong passcode.';
+    }
+    document.getElementById('enter-btn').disabled = false;
+  }
+
+  async function load() {
+    await fetchData(_passcode);
+  }
+
+  async function fetchData(pc) {
+    try {
+      const r = await fetch('/api/mission/data', {
+        headers: { Authorization: 'Bearer ' + pc },
+      });
+      if (r.status === 401) return false;
+      if (!r.ok) throw new Error('Server error ' + r.status);
+
+      const d = await r.json();
+      render(d);
+      return true;
+    } catch (e) {
+      console.error(e);
+      return false;
+    }
+  }
+
+  function fmt(n) {
+    if (n == null) return '—';
+    return '$' + Number(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+
+  function roasClass(r) {
+    if (r >= 2) return 'roas-good';
+    if (r >= 1) return 'roas-warn';
+    return 'roas-bad';
+  }
+
+  function render(d) {
+    const { sales, adSummary, ads } = d;
+
+    document.getElementById('ts').textContent = 'Updated ' + new Date().toLocaleTimeString();
+
+    // Sales
+    document.getElementById('s-rev').textContent = fmt(sales?.revenue);
+    document.getElementById('s-ord').textContent = sales?.orders ?? '—';
+    document.getElementById('s-aov').textContent = fmt(sales?.aov);
+
+    // Ad summary
+    document.getElementById('a-spend').textContent = fmt(adSummary?.totalSpend);
+    document.getElementById('a-pur').textContent = adSummary?.totalPurchases ?? '—';
+    document.getElementById('a-rev').textContent = fmt(adSummary?.totalRevenue);
+    const roasEl = document.getElementById('a-roas');
+    const roas = adSummary?.roas ?? 0;
+    roasEl.textContent = roas + 'x';
+    roasEl.className = 'value ' + roasClass(roas);
+
+    // Per-ad rows
+    const tbody = document.getElementById('ad-rows');
+    if (!ads || ads.length === 0) {
+      tbody.innerHTML = '<tr><td colspan="6" class="empty">No ad data for today.</td></tr>';
+      return;
+    }
+
+    tbody.innerHTML = ads
+      .sort((a, b) => b.spend - a.spend)
+      .map(ad => `
+        <tr>
+          <td class="ad-name" title="${esc(ad.ad_name)}">${esc(ad.ad_name) || '—'}</td>
+          <td>${fmt(ad.spend)}</td>
+          <td>${ad.clicks.toLocaleString()}</td>
+          <td>${ad.ctr}</td>
+          <td>${ad.purchases}</td>
+          <td class="${roasClass(ad.roas)}">${ad.roas}x</td>
+        </tr>`)
+      .join('');
+  }
+
+  function esc(s) {
+    return String(s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  }
+
+  function logout() {
+    _passcode = '';
+    document.getElementById('dashboard').style.display = 'none';
+    document.getElementById('auth').style.display = 'flex';
+    document.getElementById('pc').value = '';
+  }
+</script>
+</body>
+</html>
