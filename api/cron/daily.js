@@ -1,10 +1,17 @@
 export const config = { maxDuration: 60 };
 
-import { getSalesSummary } from '../../lib/shopify.js';
+import { getSalesSummary, registerOrdersWebhook } from '../../lib/shopify.js';
 import { getAdInsights, summarizeAdInsights } from '../../lib/meta.js';
 
 const SID = () => process.env.TWILIO_ACCOUNT_SID;
 const AUTH = () => process.env.TWILIO_AUTH_TOKEN;
+
+function xmlEsc(s) {
+  return String(s || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
 
 async function sendSms(body) {
   const res = await fetch(
@@ -25,7 +32,7 @@ async function sendSms(body) {
   if (!res.ok) throw new Error(`Twilio SMS ${res.status}`);
 }
 
-async function makeCall(twimlUrl) {
+async function makeCall(twimlXml) {
   const res = await fetch(
     `https://api.twilio.com/2010-04-01/Accounts/${SID()}/Calls.json`,
     {
@@ -37,7 +44,7 @@ async function makeCall(twimlUrl) {
       body: new URLSearchParams({
         To: process.env.MY_PHONE_NUMBER,
         From: process.env.TWILIO_PHONE_NUMBER,
-        Url: twimlUrl,
+        Twiml: twimlXml,
       }).toString(),
     }
   );
@@ -51,13 +58,50 @@ function isQuietHours() {
   return etHour >= 22 || etHour < 8;
 }
 
-export default async function handler(req, res) {
-  // Vercel cron sends GET; allow POST for manual testing
-  if (req.method !== 'GET' && req.method !== 'POST') return res.status(405).end();
+function checkPasscode(req) {
+  const auth = (req.headers.authorization || '').replace(/^Bearer\s+/i, '').trim();
+  const qp = (req.query.p || '').trim();
+  const passcode = process.env.OPERATOR_PASSCODE || '';
+  return passcode && (auth === passcode || qp === passcode);
+}
+
+// ── Mission Control data endpoint ─────────────────────────────────────────────
+
+async function handleData(req, res) {
+  if (!checkPasscode(req)) return res.status(401).json({ error: 'unauthorized' });
+
+  const [sales, ads] = await Promise.all([
+    getSalesSummary('today'),
+    getAdInsights('today'),
+  ]);
+  const adSummary = summarizeAdInsights(ads);
+
+  return res.status(200).json({ sales, ads, adSummary });
+}
+
+// ── Webhook registration ───────────────────────────────────────────────────────
+
+async function handleRegisterWebhook(req, res) {
+  if (!checkPasscode(req)) return res.status(401).json({ error: 'unauthorized' });
 
   const proto = req.headers['x-forwarded-proto'] || 'https';
   const host = req.headers['host'];
-  const baseUrl = `${proto}://${host}`;
+  const webhookUrl = `${proto}://${host}/api/webhook/shopify`;
+
+  const webhook = await registerOrdersWebhook(webhookUrl);
+  return res.status(200).json({ ok: true, webhook });
+}
+
+// ── Daily cron ─────────────────────────────────────────────────────────────────
+
+export default async function handler(req, res) {
+  const { action } = req.query;
+
+  if (action === 'data') return handleData(req, res);
+  if (action === 'register-webhook') return handleRegisterWebhook(req, res);
+
+  // Vercel cron sends GET; allow POST for manual testing
+  if (req.method !== 'GET' && req.method !== 'POST') return res.status(405).end();
 
   const log = { brief: null, alert: null, errors: [] };
 
@@ -120,8 +164,8 @@ export default async function handler(req, res) {
         await sendSms(alertText);
         log.alert = 'sms';
       } else {
-        const twimlUrl = `${baseUrl}/api/voice/alert-twiml?msg=${encodeURIComponent(alertText)}`;
-        await makeCall(twimlUrl);
+        const twimlXml = `<?xml version="1.0" encoding="UTF-8"?><Response><Say voice="man">${xmlEsc(alertText)}</Say></Response>`;
+        await makeCall(twimlXml);
         log.alert = 'call';
       }
     } else {

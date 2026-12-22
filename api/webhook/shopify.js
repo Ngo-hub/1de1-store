@@ -1,8 +1,6 @@
-export const config = { maxDuration: 15 };
+export const config = { maxDuration: 15, api: { bodyParser: false } };
 
 import { verifyShopifyHmac, getSalesSummary } from '../../lib/shopify.js';
-
-export const config = { api: { bodyParser: false } };
 
 function readRawBody(req) {
   return new Promise((resolve, reject) => {

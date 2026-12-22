@@ -15,3 +15,5 @@ shopify_recovery_codes.txt
 drop-art.png
 Uni-Polo-*.png
 *.tmp
+.vercel
+.env*

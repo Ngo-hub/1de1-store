@@ -361,7 +361,7 @@
 
   async function fetchData(pc) {
     try {
-      const r = await fetch('/api/mission/data', {
+      const r = await fetch('/api/cron/daily?action=data', {
         headers: { Authorization: 'Bearer ' + pc },
       });
       if (r.status === 401) return false;
