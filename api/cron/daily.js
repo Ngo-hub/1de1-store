@@ -70,13 +70,17 @@ function checkPasscode(req) {
 async function handleData(req, res) {
   if (!checkPasscode(req)) return res.status(401).json({ error: 'unauthorized' });
 
-  const [sales, ads] = await Promise.all([
-    getSalesSummary('today'),
-    getAdInsights('today'),
-  ]);
-  const adSummary = summarizeAdInsights(ads);
-
-  return res.status(200).json({ sales, ads, adSummary });
+  try {
+    const [sales, ads] = await Promise.all([
+      getSalesSummary('today'),
+      getAdInsights('today'),
+    ]);
+    const adSummary = summarizeAdInsights(ads);
+    return res.status(200).json({ sales, ads, adSummary });
+  } catch (err) {
+    console.error('[cron/daily] data error:', err.message);
+    return res.status(500).json({ error: err.message });
+  }
 }
 
 // ── Webhook registration ───────────────────────────────────────────────────────
@@ -84,12 +88,17 @@ async function handleData(req, res) {
 async function handleRegisterWebhook(req, res) {
   if (!checkPasscode(req)) return res.status(401).json({ error: 'unauthorized' });
 
-  const proto = req.headers['x-forwarded-proto'] || 'https';
-  const host = req.headers['host'];
-  const webhookUrl = `${proto}://${host}/api/webhook/shopify`;
+  try {
+    const proto = req.headers['x-forwarded-proto'] || 'https';
+    const host = req.headers['host'];
+    const webhookUrl = `${proto}://${host}/api/webhook/shopify`;
 
-  const webhook = await registerOrdersWebhook(webhookUrl);
-  return res.status(200).json({ ok: true, webhook });
+    const webhook = await registerOrdersWebhook(webhookUrl);
+    return res.status(200).json({ ok: true, webhook });
+  } catch (err) {
+    console.error('[cron/daily] register-webhook error:', err.message);
+    return res.status(500).json({ error: err.message });
+  }
 }
 
 // ── Daily cron ─────────────────────────────────────────────────────────────────
