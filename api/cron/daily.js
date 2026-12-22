@@ -1,6 +1,6 @@
 export const config = { maxDuration: 60 };
 
-import { getSalesSummary, registerOrdersWebhook } from '../../lib/shopify.js';
+import { getSalesSummary, getTopProducts, registerOrdersWebhook } from '../../lib/shopify.js';
 import { getAdInsights, summarizeAdInsights } from '../../lib/meta.js';
 
 const SID = () => process.env.TWILIO_ACCOUNT_SID;
@@ -83,6 +83,67 @@ async function handleData(req, res) {
   }
 }
 
+// ── ElevenLabs agent snapshot ─────────────────────────────────────────────────
+
+function normalizePhone(raw) {
+  const digits = (raw || '').replace(/\D/g, '');
+  if (digits.length === 10) return `+1${digits}`;
+  if (digits.length === 11 && digits.startsWith('1')) return `+${digits}`;
+  return raw || '';
+}
+
+async function handleAgentSnapshot(req, res) {
+  const secret = process.env.JARVIS_TOOL_SECRET || '';
+  const provided = req.headers['x-jarvis-secret'] || '';
+  if (!secret || provided !== secret) return res.status(403).json({ error: 'forbidden' });
+
+  const caller = normalizePhone(req.query.caller);
+  const owner = normalizePhone(process.env.MY_PHONE_NUMBER);
+  if (!caller || caller !== owner) return res.status(403).json({ error: 'forbidden' });
+
+  try {
+    const [
+      salesToday, salesYest, sales7d,
+      products7d,
+      adsToday, ads7d,
+    ] = await Promise.all([
+      getSalesSummary('today'),
+      getSalesSummary('yesterday'),
+      getSalesSummary('7d'),
+      getTopProducts('7d'),
+      getAdInsights('today'),
+      getAdInsights('7d'),
+    ]);
+
+    const sumToday = summarizeAdInsights(adsToday);
+    const sum7d   = summarizeAdInsights(ads7d);
+
+    const ranked = [...adsToday].filter(a => a.spend > 0).sort((a, b) => b.roas - a.roas);
+    const bestAd  = ranked[0]  ? { name: ranked[0].ad_name,  roas: ranked[0].roas,  spend: ranked[0].spend }  : null;
+    const worstAd = ranked.length > 1
+      ? { name: ranked.at(-1).ad_name, roas: ranked.at(-1).roas, spend: ranked.at(-1).spend }
+      : null;
+
+    return res.status(200).json({
+      sales: {
+        today:     { revenue: salesToday.revenue, orders: salesToday.orders },
+        yesterday: { revenue: salesYest.revenue,  orders: salesYest.orders  },
+        week:      { revenue: sales7d.revenue,     orders: sales7d.orders    },
+      },
+      top_products_7d: products7d.slice(0, 3).map(p => ({ name: p.name, units: p.units, revenue: p.revenue })),
+      ads: {
+        today: { spend: sumToday.totalSpend, purchases: sumToday.totalPurchases, roas: sumToday.roas },
+        week:  { spend: sum7d.totalSpend,    purchases: sum7d.totalPurchases,    roas: sum7d.roas    },
+        best_ad:  bestAd,
+        worst_ad: worstAd,
+      },
+    });
+  } catch (err) {
+    console.error('[cron/daily] agent-snapshot error:', err.message);
+    return res.status(500).json({ error: err.message });
+  }
+}
+
 // ── Webhook registration ───────────────────────────────────────────────────────
 
 async function handleRegisterWebhook(req, res) {
@@ -107,6 +168,7 @@ export default async function handler(req, res) {
   const { action } = req.query;
 
   if (action === 'data') return handleData(req, res);
+  if (action === 'agent-snapshot') return handleAgentSnapshot(req, res);
   if (action === 'register-webhook') return handleRegisterWebhook(req, res);
 
   // Vercel cron sends GET; allow POST for manual testing
