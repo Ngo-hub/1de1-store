@@ -8,11 +8,5 @@
       "path": "/api/cron/daily",
       "schedule": "0 13 * * *"
     }
-  ],
-  "functions": {
-    "api/voice/respond.js": { "maxDuration": 30 },
-    "api/voice/tts.js": { "maxDuration": 15 },
-    "api/cron/daily.js": { "maxDuration": 60 },
-    "api/webhook/shopify.js": { "maxDuration": 15 }
-  }
+  ]
 }

@@ -1,3 +1,5 @@
+export const config = { maxDuration: 15 };
+
 // ElevenLabs Adam voice — change VOICE_ID to swap voices
 const VOICE_ID = 'pNInz6obpgDQGcFmaJgB';
 

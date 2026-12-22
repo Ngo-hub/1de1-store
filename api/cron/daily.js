@@ -1,3 +1,5 @@
+export const config = { maxDuration: 60 };
+
 import { getSalesSummary } from '../../lib/shopify.js';
 import { getAdInsights, summarizeAdInsights } from '../../lib/meta.js';
 

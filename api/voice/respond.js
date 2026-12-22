@@ -1,3 +1,5 @@
+export const config = { maxDuration: 30 };
+
 import { createHmac } from 'crypto';
 import { chat } from '../../lib/jarvis.js';
 

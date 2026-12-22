@@ -1,3 +1,5 @@
+export const config = { maxDuration: 15 };
+
 import { verifyShopifyHmac, getSalesSummary } from '../../lib/shopify.js';
 
 export const config = { api: { bodyParser: false } };
