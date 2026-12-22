@@ -75,9 +75,11 @@ async function handleIncoming(req, res) {
       ? req.body
       : Object.fromEntries(new URLSearchParams(req.body || ''));
 
+    const bodyEmpty = Object.keys(params).length === 0;
+    const accountMatch = !!params.AccountSid && params.AccountSid === process.env.TWILIO_ACCOUNT_SID;
     const validationUrl = buildUrl(req);
     const sigOk = verifyTwilioSig(authToken, validationUrl, params, signature);
-    console.log(`[voice/incoming] url="${validationUrl}" sig_ok=${sigOk} from="${params.From || ''}"`);
+    console.log(`[voice/incoming] url="${validationUrl}" sig_ok=${sigOk} body_empty=${bodyEmpty} account_match=${accountMatch} from="${params.From || ''}"`);
 
     if (!sigOk) return res.status(403).end();
 
