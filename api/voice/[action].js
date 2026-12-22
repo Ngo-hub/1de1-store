@@ -31,6 +31,11 @@ function twiml(xml) {
   return `<?xml version="1.0" encoding="UTF-8"?><Response>${xml}</Response>`;
 }
 
+function sendTwiml(res, xml) {
+  res.setHeader('Content-Type', 'text/xml; charset=utf-8');
+  res.send(twiml(xml));
+}
+
 function xmlEsc(s) {
   return String(s || '')
     .replace(/&/g, '&amp;')
@@ -75,27 +80,24 @@ async function handleIncoming(req, res) {
       ? req.body
       : Object.fromEntries(new URLSearchParams(req.body || ''));
 
-    const bodyEmpty = Object.keys(params).length === 0;
-    const accountMatch = !!params.AccountSid && params.AccountSid === process.env.TWILIO_ACCOUNT_SID;
-    const sigPresent = signature.length > 0;
     const validationUrl = buildUrl(req);
     const sigOk = verifyTwilioSig(authToken, validationUrl, params, signature);
-    console.log(`[voice/incoming] url="${validationUrl}" sig_ok=${sigOk} body_empty=${bodyEmpty} body_type=${typeof req.body} param_count=${Object.keys(params).length} sig_present=${sigPresent} sig_len=${signature.length} account_match=${accountMatch} from="${params.From || ''}"`);
+    console.log(`[voice/incoming] sig_ok=${sigOk} from="${params.From || ''}"`);
 
     if (!sigOk) return res.status(403).end();
 
     if ((params.From || '') !== (process.env.MY_PHONE_NUMBER || '')) {
-      return res.type('text/xml').send(twiml('<Reject/>'));
+      return sendTwiml(res, '<Reject/>');
     }
 
     const proto = req.headers['x-forwarded-proto'] || 'https';
     const host = req.headers['host'];
 
-    res.type('text/xml').send(twiml(
+    sendTwiml(res,
       `<Gather input="speech" action="${proto}://${host}/api/voice/respond" method="POST" speechTimeout="auto" language="en-US">` +
       `<Say voice="man">Hey. Jarvis here. What do you need?</Say>` +
       `</Gather>`
-    ));
+    );
   } catch (err) {
     console.error('[voice/incoming] error:', err.message);
     res.status(500).end();
@@ -121,9 +123,7 @@ async function handleRespond(req, res) {
 
   const byeWords = ['bye', 'goodbye', 'adios', 'adiós', 'hasta luego', 'that\'s all'];
   if (!speech || byeWords.some(w => speech.toLowerCase().includes(w))) {
-    return res.type('text/xml').send(twiml(
-      `<Say voice="man">Talk to you later.</Say><Hangup/>`
-    ));
+    return sendTwiml(res, `<Say voice="man">Talk to you later.</Say><Hangup/>`);
   }
 
   const messages = decodeCtx(req.query.ctx);
@@ -155,11 +155,11 @@ async function handleRespond(req, res) {
     sayXml = `<Say voice="man">${xmlEsc(replyText)}</Say>`;
   }
 
-  res.type('text/xml').send(twiml(
+  sendTwiml(res,
     `${sayXml}` +
     `<Gather input="speech" action="${nextAction}" method="POST" speechTimeout="auto" language="en-US">` +
     `</Gather>`
-  ));
+  );
 }
 
 // ── TTS ────────────────────────────────────────────────────────────────────────
