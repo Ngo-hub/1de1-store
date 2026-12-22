@@ -20,7 +20,11 @@ function verifyTwilioSig(authToken, reqUrl, params, signature) {
 function buildUrl(req) {
   const proto = req.headers['x-forwarded-proto'] || 'https';
   const host = req.headers['host'];
-  return `${proto}://${host}${req.url}`;
+  // Vercel dynamic routing injects ?action=<segment> into req.url — strip it
+  // so the URL matches exactly what Twilio signed in the console.
+  const u = new URL(req.url, `${proto}://${host}`);
+  u.searchParams.delete('action');
+  return u.toString();
 }
 
 function twiml(xml) {
@@ -64,26 +68,35 @@ async function probeElevenLabs(key) {
 // ── Incoming call ──────────────────────────────────────────────────────────────
 
 async function handleIncoming(req, res) {
-  const authToken = process.env.TWILIO_AUTH_TOKEN || '';
-  const signature = req.headers['x-twilio-signature'] || '';
-  const params = req.body || {};
+  try {
+    const authToken = process.env.TWILIO_AUTH_TOKEN || '';
+    const signature = req.headers['x-twilio-signature'] || '';
+    const params = typeof req.body === 'object' && req.body !== null
+      ? req.body
+      : Object.fromEntries(new URLSearchParams(req.body || ''));
 
-  if (!verifyTwilioSig(authToken, buildUrl(req), params, signature)) {
-    return res.status(403).end();
+    const validationUrl = buildUrl(req);
+    const sigOk = verifyTwilioSig(authToken, validationUrl, params, signature);
+    console.log(`[voice/incoming] url="${validationUrl}" sig_ok=${sigOk} from="${params.From || ''}"`);
+
+    if (!sigOk) return res.status(403).end();
+
+    if ((params.From || '') !== (process.env.MY_PHONE_NUMBER || '')) {
+      return res.type('text/xml').send(twiml('<Reject/>'));
+    }
+
+    const proto = req.headers['x-forwarded-proto'] || 'https';
+    const host = req.headers['host'];
+
+    res.type('text/xml').send(twiml(
+      `<Gather input="speech" action="${proto}://${host}/api/voice/respond" method="POST" speechTimeout="auto" language="en-US">` +
+      `<Say voice="man">Hey. Jarvis here. What do you need?</Say>` +
+      `</Gather>`
+    ));
+  } catch (err) {
+    console.error('[voice/incoming] error:', err.message);
+    res.status(500).end();
   }
-
-  if ((params.From || '') !== (process.env.MY_PHONE_NUMBER || '')) {
-    return res.type('text/xml').send(twiml('<Reject/>'));
-  }
-
-  const proto = req.headers['x-forwarded-proto'] || 'https';
-  const host = req.headers['host'];
-
-  res.type('text/xml').send(twiml(
-    `<Say voice="man">Hey. Jarvis here. What do you need?</Say>` +
-    `<Gather input="speech" action="${proto}://${host}/api/voice/respond" method="POST" speechTimeout="auto" language="en-US">` +
-    `</Gather>`
-  ));
 }
 
 // ── Respond ────────────────────────────────────────────────────────────────────
@@ -91,11 +104,15 @@ async function handleIncoming(req, res) {
 async function handleRespond(req, res) {
   const authToken = process.env.TWILIO_AUTH_TOKEN || '';
   const signature = req.headers['x-twilio-signature'] || '';
-  const params = req.body || {};
+  const params = typeof req.body === 'object' && req.body !== null
+    ? req.body
+    : Object.fromEntries(new URLSearchParams(req.body || ''));
 
-  if (!verifyTwilioSig(authToken, buildUrl(req), params, signature)) {
-    return res.status(403).end();
-  }
+  const validationUrl = buildUrl(req);
+  const sigOk = verifyTwilioSig(authToken, validationUrl, params, signature);
+  console.log(`[voice/respond] url="${validationUrl}" sig_ok=${sigOk}`);
+
+  if (!sigOk) return res.status(403).end();
 
   const speech = (params.SpeechResult || '').trim();
 
