@@ -32,8 +32,40 @@ async function sendSms(body) {
   if (!res.ok) throw new Error(`Twilio SMS ${res.status}`);
 }
 
-async function makeCall(twimlXml) {
-  const res = await fetch(
+function elevenKey() {
+  return process.env.ELEVENLABS_API_KEY || process.env.ELEVEN_API_KEY || '';
+}
+
+async function makeAlertCall(alertText) {
+  const agentId     = process.env.ELEVENLABS_AGENT_ID;
+  const phoneNumId  = process.env.ELEVENLABS_PHONE_NUMBER_ID;
+  const apiKey      = elevenKey();
+
+  if (agentId && phoneNumId && apiKey) {
+    const res = await fetch('https://api.elevenlabs.io/v1/convai/twilio/outbound-call', {
+      method: 'POST',
+      headers: { 'xi-api-key': apiKey, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        agent_id: agentId,
+        agent_phone_number_id: phoneNumId,
+        to_number: process.env.MY_PHONE_NUMBER,
+        conversation_initiation_client_data: {
+          conversation_config_override: {
+            agent: { first_message: `Jarvis here. Ad alert — ${alertText}` },
+          },
+        },
+      }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(`ElevenLabs call ${res.status}: ${JSON.stringify(err)}`);
+    }
+    return;
+  }
+
+  // Fallback: Twilio TTS call if ElevenLabs vars not set
+  const twimlXml = `<?xml version="1.0" encoding="UTF-8"?><Response><Say voice="man">${xmlEsc(alertText)}</Say></Response>`;
+  const twRes = await fetch(
     `https://api.twilio.com/2010-04-01/Accounts/${SID()}/Calls.json`,
     {
       method: 'POST',
@@ -48,7 +80,7 @@ async function makeCall(twimlXml) {
       }).toString(),
     }
   );
-  if (!res.ok) throw new Error(`Twilio call ${res.status}`);
+  if (!twRes.ok) throw new Error(`Twilio call ${twRes.status}`);
 }
 
 function isQuietHours() {
@@ -235,8 +267,7 @@ export default async function handler(req, res) {
         await sendSms(alertText);
         log.alert = 'sms';
       } else {
-        const twimlXml = `<?xml version="1.0" encoding="UTF-8"?><Response><Say voice="man">${xmlEsc(alertText)}</Say></Response>`;
-        await makeCall(twimlXml);
+        await makeAlertCall(alertText);
         log.alert = 'call';
       }
     } else {
