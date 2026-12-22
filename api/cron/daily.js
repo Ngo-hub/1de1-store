@@ -129,9 +129,11 @@ async function handleAgentSnapshot(req, res) {
   const provided = req.headers['x-jarvis-secret'] || '';
   if (!secret || provided !== secret) return res.status(403).json({ error: 'forbidden' });
 
-  const caller = normalizePhone(req.query.caller);
-  const owner = normalizePhone(process.env.MY_PHONE_NUMBER);
-  if (!caller || caller !== owner) return res.status(403).json({ error: 'forbidden' });
+  if (req.query.caller) {
+    const caller = normalizePhone(req.query.caller);
+    const owner  = normalizePhone(process.env.MY_PHONE_NUMBER);
+    if (caller !== owner) return res.status(403).json({ error: 'forbidden' });
+  }
 
   try {
     const [
