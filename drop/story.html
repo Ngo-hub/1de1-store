@@ -226,6 +226,8 @@
     .bar{padding:15px 18px}
     .hero h1{font-size:clamp(54px,16vw,110px)}
     .hero .stick::after{left:18px;right:18px;bottom:52px}
+    .hero .cue{display:none}
+    .hero h1{font-size:clamp(60px,18vw,120px)}
     .copy h3{font-size:clamp(38px,11vw,58px)}
   }
 </style>
@@ -359,7 +361,7 @@ function build(){
           <div class="face back"><img id="bk${i}" src="${c0.backcut||c0.cut||c0.front}" alt="${p.short}, back" decoding="async" loading="lazy"></div>
         </div>
         <div class="floor"></div>
-        <div class="drag kick">Drag to spin · scroll to turn</div>
+        <div class="drag kick">Tap to flip · drag to spin</div>
       </div>
       <div class="copy reveal">
         <div class="no">N° ${ROMAN[i+1]} — ${ROMAN[PRODUCTS.length]}</div>
@@ -379,7 +381,7 @@ function build(){
         <div class="ship">Made to order · ships in 5–10 business days · all sales final</div>
       </div>`;
     wrap.appendChild(s);
-    const rec={el:s,stage:s.querySelector('#st'+i),spin:s.querySelector('#sp'+i),drag:0,vel:0,dragging:false};
+    const rec={el:s,stage:s.querySelector('#st'+i),spin:s.querySelector('#sp'+i),drag:0,vel:0,dragging:false,flip:0,flipTo:0,moved:0};
     pieceEls[i]=rec;
     const ch=s.querySelector('#ch'+i);
     p.colors.forEach((c,ci)=>{
@@ -397,9 +399,9 @@ function build(){
     const sg=s.querySelector('#sg'+i);if(sg)sg.onclick=()=>openGuide(p);
     // drag to spin
     let lastX=0;
-    rec.stage.addEventListener('pointerdown',e=>{rec.dragging=true;lastX=e.clientX;rec.vel=0;rec.stage.setPointerCapture(e.pointerId);});
-    rec.stage.addEventListener('pointermove',e=>{if(!rec.dragging)return;const dx=e.clientX-lastX;lastX=e.clientX;rec.drag+=dx*.6;rec.vel=dx*.6;kick();});
-    const up=()=>{rec.dragging=false;kick();};
+    rec.stage.addEventListener('pointerdown',e=>{rec.dragging=true;lastX=e.clientX;rec.vel=0;rec.moved=0;rec.stage.setPointerCapture(e.pointerId);});
+    rec.stage.addEventListener('pointermove',e=>{if(!rec.dragging)return;const dx=e.clientX-lastX;lastX=e.clientX;rec.moved+=Math.abs(dx);rec.drag+=dx*.6;rec.vel=dx*.6;kick();});
+    const up=()=>{if(rec.dragging&&rec.moved<6){rec.flipTo+=180;rec.vel=0;}rec.dragging=false;kick();};
     rec.stage.addEventListener('pointerup',up);rec.stage.addEventListener('pointercancel',up);
     renderSizes(i);refreshAdd(i);
   });
@@ -478,8 +480,10 @@ function frame(){
     if(!rec.dragging&&Math.abs(rec.vel)>.05){rec.drag+=rec.vel;rec.vel*=.94;again=true;}
     // front while the garment is in the middle of the screen, turns to the back as it scrolls up and away
     const sr=rec.stage.getBoundingClientRect(),c=sr.top+sr.height/2;
-    const turn=REDUCED?0:ease(clamp((vh*.5-c)/(vh*.55)))*180;
-    rec.spin.style.transform=`rotateX(${-ty*4}deg) rotateY(${turn+rec.drag+tx*10}deg)`;
+    const phone=innerWidth<=820;
+    const turn=REDUCED?0:(phone?ease(clamp((vh*.22-c)/(vh*.4))):ease(clamp((vh*.5-c)/(vh*.55))))*180;
+    if(Math.abs(rec.flipTo-rec.flip)>.3){rec.flip+=(rec.flipTo-rec.flip)*.14;again=true;}else rec.flip=rec.flipTo;
+    rec.spin.style.transform=`rotateX(${-ty*4}deg) rotateY(${turn+rec.drag+rec.flip+tx*10}deg)`;
   });
   if(again)kick();
 }
