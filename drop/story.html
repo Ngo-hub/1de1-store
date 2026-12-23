@@ -296,9 +296,40 @@
   .nmsg{display:none;margin-top:18px;font-family:'Bodoni Moda',Georgia,serif;font-style:italic;font-size:22px}
   .nmsg.show{display:block}
   @media(max-width:820px){.join{padding:12vh 22px 2vh}}
+
+  /* welcome popup */
+  .pop{position:fixed;inset:0;z-index:80;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(247,245,240,.96);opacity:0;transition:opacity .5s ease}
+  .pop[hidden]{display:none}
+  .pop.show{opacity:1}
+  .popcard{position:relative;background:#fff;max-width:460px;width:100%;padding:46px 38px 30px;outline:1px solid rgba(168,134,90,.45);outline-offset:-10px;box-shadow:0 40px 90px -40px rgba(20,19,18,.45);transform:translateY(14px);transition:transform .6s cubic-bezier(.16,.8,.2,1)}
+  .pop.show .popcard{transform:none}
+  .popcard h2{font-family:'Bodoni Moda',Georgia,serif;font-weight:400;font-style:italic;font-size:clamp(34px,7vw,46px);line-height:1;letter-spacing:-.015em;margin-top:14px}
+  .popcard p{margin-top:12px;font-weight:300;color:#4a4640;line-height:1.55;font-size:15px}
+  .popcard .jform{margin-top:22px}
+  .popx{position:absolute;top:14px;right:18px;border:0;background:transparent;font-size:26px;line-height:1;cursor:pointer;color:var(--ink);font-weight:300}
+  .popno{margin-top:18px;border:0;background:transparent;font-family:'Inter',sans-serif;font-size:10px;letter-spacing:.24em;text-transform:uppercase;color:var(--muted);cursor:pointer;text-decoration:underline;text-underline-offset:3px}
+  body.popped{overflow:hidden}
+  .hero .stick{z-index:0}
+  body.popped .hero .poster,body.popped .hero h1{visibility:hidden}
+  @media(max-width:820px){.popcard{padding:40px 24px 24px}}
 </style>
 </head>
 <body>
+<div class="pop" id="pop" role="dialog" aria-modal="true" aria-labelledby="popH" hidden>
+  <div class="popcard">
+    <button class="popx" id="popx" aria-label="Close">×</button>
+    <span class="kick">Welcome to 1DE1</span>
+    <h2 id="popH">10% off your first order.</h2>
+    <p>Join the list and we'll send your code, plus early access to every drop.</p>
+    <form class="jform" id="pform">
+      <input type="email" id="pemail" required placeholder="Your email" autocomplete="email" aria-label="Email">
+      <button type="submit" id="pbtn">Unlock 10%</button>
+    </form>
+    <div class="nerr" id="perr"></div>
+    <div class="nmsg" id="pmsg">You're in. Your 10% code is on its way to your inbox.</div>
+    <button class="popno" id="popno">No thanks, just browsing</button>
+  </div>
+</div>
 <div class="bar" id="bar">
   <a class="wm" href="/">1DE1</a>
   <div class="meta">A MOMENT IN TIME / FALL·WINTER</div>
@@ -349,14 +380,14 @@
 <!-- email list -->
 <section class="join reveal" id="join">
   <span class="kick">The list</span>
-  <h2>Be first for the next moment.</h2>
-  <p>Join the 1DE1 list for early access to drops and codes for subscribers.</p>
+  <h2>10% off your first order.</h2>
+  <p>Join the 1DE1 list. Your code comes to your inbox, plus early access to every drop.</p>
   <form class="jform" id="notify">
     <input type="email" id="nemail" name="email" required placeholder="Your email" autocomplete="email" aria-label="Email">
-    <button type="submit" id="nbtn">Join</button>
+    <button type="submit" id="nbtn">Unlock 10%</button>
   </form>
   <div class="nerr" id="nerr"></div>
-  <div class="nmsg" id="nmsg">You're on the list. Check your inbox.</div>
+  <div class="nmsg" id="nmsg">You're in. Your 10% code is on its way to your inbox.</div>
 </section>
 
 <!-- 5. info -->
@@ -578,19 +609,40 @@ function frame(){
   if(again)kick();
 }
 const KLAVIYO_PUBLIC_KEY='WKkFRp',KLAVIYO_LIST_ID='QNQJYU',SIGNUP_SOURCE='1DE1 story homepage';
-$('notify').addEventListener('submit',e=>{
-  e.preventDefault();
-  const email=($('nemail').value||'').trim(),btn=$('nbtn'),err=$('nerr');
-  if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)){err.textContent='Enter a valid email';return;}
-  err.textContent='';btn.disabled=true;btn.textContent='Sending…';
-  fetch('https://a.klaviyo.com/client/subscriptions/?company_id='+KLAVIYO_PUBLIC_KEY,{method:'POST',
+function subscribe(email,source){
+  return fetch('https://a.klaviyo.com/client/subscriptions/?company_id='+KLAVIYO_PUBLIC_KEY,{method:'POST',
     headers:{'Content-Type':'application/json','revision':'2024-10-15'},
-    body:JSON.stringify({data:{type:'subscription',attributes:{custom_source:SIGNUP_SOURCE,profile:{data:{type:'profile',attributes:{email:email}}}},
+    body:JSON.stringify({data:{type:'subscription',attributes:{custom_source:source,profile:{data:{type:'profile',attributes:{email:email}}}},
       relationships:{list:{data:{type:'list',id:KLAVIYO_LIST_ID}}}}})
-  }).then(r=>{if(!r.ok)throw new Error('signup '+r.status);
-    $('notify').style.display='none';$('nmsg').classList.add('show');px('track','Lead',{content_name:SIGNUP_SOURCE});
-  }).catch(()=>{btn.disabled=false;btn.textContent='Join';err.textContent='Did not go through. Try again.';});
-});
+  }).then(r=>{if(!r.ok)throw new Error('signup '+r.status);});
+}
+const POP_KEY='1de1_pop',POP_SNOOZE=3*864e5;   // closed popup comes back after 3 days; never after signing up
+function joined(){try{localStorage.setItem(POP_KEY,'joined');}catch(e){}}
+function wireForm(formId,inputId,btnId,errId,msgId,source,after){
+  $(formId).addEventListener('submit',e=>{
+    e.preventDefault();
+    const email=($(inputId).value||'').trim(),btn=$(btnId),err=$(errId),label=btn.textContent;
+    if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)){err.textContent='Enter a valid email';return;}
+    err.textContent='';btn.disabled=true;btn.textContent='Sending…';
+    subscribe(email,source).then(()=>{
+      $(formId).style.display='none';$(msgId).classList.add('show');joined();
+      px('track','Lead',{content_name:source});if(after)after();
+    }).catch(()=>{btn.disabled=false;btn.textContent=label;err.textContent='Did not go through. Try again.';});
+  });
+}
+wireForm('notify','nemail','nbtn','nerr','nmsg',SIGNUP_SOURCE);
+wireForm('pform','pemail','pbtn','perr','pmsg','1DE1 welcome popup 10%',()=>{$('popno').textContent='Start shopping';setTimeout(closePop,2600);});
+function openPop(){const p=$('pop');p.hidden=false;document.body.classList.add('popped');requestAnimationFrame(()=>p.classList.add('show'));setTimeout(()=>{try{$('pemail').focus({preventScroll:true});}catch(e){}},400);}
+function closePop(){const p=$('pop');if(p.hidden)return;p.classList.remove('show');document.body.classList.remove('popped');
+  try{if(localStorage.getItem(POP_KEY)!=='joined')localStorage.setItem(POP_KEY,String(Date.now()));}catch(e){}
+  setTimeout(()=>{p.hidden=true;},500);}
+$('popx').onclick=closePop;$('popno').onclick=closePop;
+$('pop').addEventListener('click',e=>{if(e.target===$('pop'))closePop();});
+addEventListener('keydown',e=>{if(e.key==='Escape')closePop();});
+(function(){let v=null;try{v=localStorage.getItem(POP_KEY);}catch(e){}
+  if(v==='joined')return;if(v&&Date.now()-Number(v)<POP_SNOOZE)return;
+  if(/[?&]nopop\b/.test(location.search))return;
+  setTimeout(openPop,600);})();
 fetch('/drop/rack-data.json?v='+Date.now()).then(r=>r.json()).then(d=>{PRODUCTS=d;build();});
 kick();
 </script>
