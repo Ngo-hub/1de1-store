@@ -672,6 +672,24 @@
     .hud-grid, .amber-ring-wrap, .dial-wrap { animation: none !important; }
     .agent-card.live .dot, .voice-status.on .dot { animation: none !important; opacity: 1; }
   }
+
+  /* ─────────── ElevenLabs widget (hidden, programmatically driven) ───────────
+     The <elevenlabs-convai> web component is mounted but visually hidden —
+     our HUD's START/STOP buttons dispatch clicks on its internal call button
+     via shadow DOM. We can't use display:none (mic/audio context may fail if
+     the element is removed from layout), so we shrink it to 1px and make it
+     transparent + non-interactive while keeping it in flow. */
+  elevenlabs-convai {
+    position: fixed;
+    bottom: 0;
+    right: 0;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    opacity: 0;
+    pointer-events: none;
+    z-index: 1;
+  }
 </style>
 </head>
 <body>
@@ -871,7 +889,8 @@
   let passcode = '';
   let hudPollTimer = null;
   let lastData = null;
-  let voiceConversation = null;
+  // (voice connection is now owned by the embedded <elevenlabs-convai> widget —
+  // see WIDGET-BACKED VOICE CONTROL section below)
   let voiceState = 'idle'; // idle | connecting | listening | speaking | error
   let orbEnergy = 0; // 0..1
   const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -904,6 +923,10 @@
 
   function logout() {
     stopVoice();
+    // Tear down the widget on logout so the next session starts clean.
+    if (widgetObserver) { widgetObserver.disconnect(); widgetObserver = null; }
+    if (voiceWidget) { voiceWidget.remove(); voiceWidget = null; }
+    widgetReady = false;
     stopAutoRefresh();
     passcode = '';
     lastData = null;
@@ -1253,11 +1276,19 @@
     waveCtx.shadowBlur = 0;
   }
   function tickWave() {
-    if (voiceConversation && voiceConversation.getOutputByteFrequencyData) {
-      try {
-        const data = voiceConversation.getOutputByteFrequencyData();
-        drawWave(data);
-      } catch { drawWave(null); }
+    // Widget doesn't expose its WebRTC audio stream — synthesize organic bars
+    // during active states so the panel isn't dead when a call is live.
+    if (voiceState === 'listening' || voiceState === 'speaking') {
+      const bars = 48;
+      const fake = new Uint8Array(bars);
+      const t = Date.now() / 1000;
+      const base = voiceState === 'speaking' ? 110 : 28;
+      for (let i = 0; i < bars; i++) {
+        const v = base + Math.sin(t * 4 + i * 0.4) * (voiceState === 'speaking' ? 55 : 14)
+                       + (Math.random() - 0.5) * (voiceState === 'speaking' ? 55 : 15);
+        fake[i] = Math.max(0, Math.min(255, v));
+      }
+      drawWave(fake);
     } else {
       drawWave(null);
     }
@@ -1331,72 +1362,31 @@
     t.scrollTop = t.scrollHeight;
   }
 
-  // Map common WebSocket close codes to plain-language hints.
-  const WS_CODE_HINTS = {
-    1006: 'WebSocket dropped without a close frame — usually a proxy/CSP block, or ElevenLabs refused the handshake before completing it.',
-    1008: 'Policy violation — signed URL rejected. Usually API key missing Conversational AI / Agents scope, or the agent requires auth and the signed URL was invalid.',
-    1011: 'ElevenLabs server error — try again in a minute.',
-    3000: 'ElevenLabs rejected auth — your API key is probably missing the convai scope. Regenerate the key with Conversational AI permissions.',
-    3003: 'Agent not found or not published — verify ELEVENLABS_AGENT_ID and the agent is published in ElevenLabs.',
-    4001: 'Invalid / expired auth token — signed URL may have expired before use.',
-    4003: 'Agent requires authentication — signed URL could not be minted. Check key scope and agent security tab.',
-    4004: 'Origin not allowlisted — in the ElevenLabs agent settings → Security, add your domain to Allowed Origins (e.g. https://1de1.shop).',
-  };
+  // ═════════════════════ WIDGET-BACKED VOICE CONTROL ═════════════════════
+  //
+  // The <elevenlabs-convai> web component is the official embeddable voice
+  // UI. It handles mic, WebRTC, audio, transcript, and reconnection on its
+  // own. We render it hidden off-screen (see CSS above) and drive it by
+  // dispatching clicks on its internal CallButton inside the open shadow
+  // root. State is mirrored back by watching the button's aria-label
+  // ("Start a call" ↔ "End call") via MutationObserver, and by listening
+  // for the widget's one DOM event: `elevenlabs-convai:call`.
 
-  function formatVoiceError(e) {
-    if (!e) return 'unknown';
-    // ElevenLabs DisconnectionDetails
-    if (typeof e === 'object' && e !== null && 'reason' in e && ('message' in e || 'context' in e || 'closeCode' in e)) {
-      const parts = ['reason=' + e.reason];
-      if (e.message) parts.push('message="' + e.message + '"');
-      if (e.closeCode != null) parts.push('closeCode=' + e.closeCode);
-      if (e.closeReason) parts.push('closeReason="' + e.closeReason + '"');
-      if (e.context) {
-        if (e.context.type) parts.push('ctx.type=' + e.context.type);
-        if (e.context.code != null) parts.push('ctx.code=' + e.context.code);
-        if (e.context.reason) parts.push('ctx.reason="' + e.context.reason + '"');
-      }
-      return parts.join(' ');
-    }
-    if (typeof CloseEvent !== 'undefined' && e instanceof CloseEvent) {
-      const parts = ['WS closed code=' + e.code];
-      if (e.reason) parts.push('reason="' + e.reason + '"');
-      parts.push(e.wasClean ? 'clean' : 'abrupt');
-      return parts.join(' ');
-    }
-    if (typeof e === 'object' && e !== null && ('code' in e || 'reason' in e) && !e.message) {
-      return 'closed code=' + (e.code ?? '?') +
-             (e.reason ? ' reason="' + e.reason + '"' : '');
-    }
-    if (e instanceof Error) return e.message || e.name || 'Error';
-    if (typeof e === 'string') return e;
-    try { return JSON.stringify(e); } catch { return String(e); }
-  }
+  let voiceWidget = null;
+  let widgetReady = false;
+  let widgetObserver = null;
 
-  function hintForError(e) {
-    const code = typeof e === 'object' && e !== null ? e.code : null;
-    if (code != null && WS_CODE_HINTS[code]) return WS_CODE_HINTS[code];
-    const msg = (formatVoiceError(e) || '').toLowerCase();
-    if (/origin|cors|allowed/.test(msg)) return 'Add your domain to Allowed Origins in the ElevenLabs agent → Security tab.';
-    if (/auth|unauthor|401|403/.test(msg)) return 'API key may lack Conversational AI scope. Regenerate with convai read + write permissions.';
-    if (/agent/.test(msg) && /not.*found|404/.test(msg)) return 'ELEVENLABS_AGENT_ID is wrong or the agent is deleted/unpublished.';
-    if (/webrtc|rtcp|ice/.test(msg)) return 'Agent may be in Realtime (WebRTC) mode — see the diagnostic for what the server returned.';
-    return null;
-  }
-
-  function showVoiceError(msg, hint, { withDiag = true } = {}) {
+  function showVoiceError(msg, hint) {
     const e = el('voice-error');
     e.innerHTML =
       '<span class="err-close" id="err-close" title="dismiss">✕</span>' +
       '<div>! ' + esc(msg) + '</div>' +
       (hint ? '<div class="err-hint">↳ ' + esc(hint) + '</div>' : '') +
-      (withDiag ? '<div class="err-actions"><button class="err-btn" id="err-diag">DIAGNOSE</button></div>' : '') +
+      '<div class="err-actions"><button class="err-btn" id="err-diag">DIAGNOSE</button></div>' +
       '<div id="err-diag-out"></div>';
     e.classList.add('show');
-    const close = el('err-close');
-    if (close) close.addEventListener('click', clearVoiceError);
-    const diag = el('err-diag');
-    if (diag) diag.addEventListener('click', runVoiceDiag);
+    el('err-close')?.addEventListener('click', clearVoiceError);
+    el('err-diag')?.addEventListener('click', runVoiceDiag);
   }
   function clearVoiceError() {
     const e = el('voice-error');
@@ -1421,210 +1411,154 @@
     }
   }
 
-  async function startVoice() {
-    if (voiceConversation) return;
-    clearVoiceError();
-    setVoiceState('connecting');
+  // Find the widget's call button inside its open shadow root. The CallButton
+  // component (see elevenlabs/packages:convai-widget-core/src/widget/CallButton.tsx)
+  // renders aria-label "Start a call" when disconnected and "End call" when active.
+  function findCallButton() {
+    if (!voiceWidget || !voiceWidget.shadowRoot) return null;
+    const btns = voiceWidget.shadowRoot.querySelectorAll('button[aria-label]');
+    for (const b of btns) {
+      const label = (b.getAttribute('aria-label') || '').toLowerCase();
+      if (label.includes('start') && label.includes('call')) return { btn: b, kind: 'start' };
+      if (label === 'end call' || (label.includes('end') && label.includes('call'))) return { btn: b, kind: 'end' };
+    }
+    return null;
+  }
 
-    // STEP 1 — Fetch voice credentials from our backend.
-    let voiceConfig;
+  function reflectWidgetState() {
+    const found = findCallButton();
+    if (!found) return;
+    if (found.kind === 'end') {
+      // Widget is actively in a call.
+      if (voiceState === 'connecting' || voiceState === 'idle' || voiceState === 'error') {
+        setVoiceState('listening');
+      }
+    } else if (found.kind === 'start') {
+      // Widget is disconnected. Only flip to idle if we weren't just clicking START.
+      if (voiceState === 'listening' || voiceState === 'speaking') {
+        setVoiceState('idle');
+      }
+    }
+  }
+
+  async function initVoiceWidget() {
+    if (voiceWidget) return true;
+
+    // 1. Get the agent ID from our backend.
+    let agentId = null;
     try {
       const r = await fetch('/api/cron/daily?action=voice-token', {
         headers: { Authorization: 'Bearer ' + passcode },
       });
-      let body = {};
-      try { body = await r.json(); } catch {}
-      if (!r.ok) {
-        const detail = body?.detail || body?.error || ('HTTP ' + r.status);
+      const body = await r.json().catch(() => ({}));
+      if (!r.ok || !body.agentId) {
         showVoiceError(
-          'Voice backend: ' + detail,
-          r.status === 503
-            ? 'Set ELEVENLABS_AGENT_ID and ELEVENLABS_API_KEY in Vercel env vars.'
-            : null
+          'Voice backend: ' + (body.detail || body.error || ('HTTP ' + r.status)),
+          'Check ELEVENLABS_AGENT_ID in Vercel env vars, then reload.'
         );
-        setVoiceState('error');
-        return;
+        return false;
       }
-      voiceConfig = body;
-      if (voiceConfig.upstreamStatus) {
-        console.warn('[voice] signed-url upstream', voiceConfig.upstreamStatus, voiceConfig.upstreamError);
-      }
+      agentId = body.agentId;
     } catch (err) {
-      showVoiceError('Network error fetching voice token: ' + err.message);
-      setVoiceState('error');
-      return;
+      showVoiceError('Network error fetching agent ID: ' + err.message);
+      return false;
     }
 
-    // STEP 2 — Request microphone permission explicitly, surface specific denial reason.
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      showVoiceError('This browser has no microphone API.', 'Try Chrome, Edge, Firefox or Safari on HTTPS.');
-      setVoiceState('error');
-      return;
-    }
+    // 2. Wait for the <elevenlabs-convai> custom element to be defined by
+    //    the embed script (loaded via <script> tag at end of body).
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      // Release the test stream — the SDK will acquire its own.
-      stream.getTracks().forEach(t => t.stop());
+      await customElements.whenDefined('elevenlabs-convai');
     } catch (err) {
-      let hint = null;
-      const name = err.name || '';
-      if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
-        hint = 'Click the padlock / mic icon in the address bar and allow microphone access, then try again.';
-      } else if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
-        hint = 'No microphone detected on this device.';
-      } else if (name === 'NotReadableError' || name === 'TrackStartError') {
-        hint = 'Another app is using the microphone. Close it and try again.';
-      } else if (name === 'SecurityError') {
-        hint = 'Microphone requires HTTPS. Check the page URL.';
-      }
-      showVoiceError('Microphone (' + (name || 'unknown') + '): ' + (err.message || 'blocked'), hint);
-      setVoiceState('error');
-      return;
+      showVoiceError('Could not load voice widget script.', 'Check network / ad-blocker. Script is served from unpkg.com.');
+      return false;
     }
 
-    // STEP 3 — Load the ElevenLabs browser SDK from a CDN.
-    // Pinned to @elevenlabs/client@1.44.1 (verified on npm).
-    // Primary: jsdelivr (/+esm bundles dependencies into one ESM file).
-    // Fallback: esm.sh.
-    let Conversation;
-    const SDK_URLS = [
-      'https://cdn.jsdelivr.net/npm/@elevenlabs/client@1.44.1/+esm',
-      'https://esm.sh/@elevenlabs/client@1.44.1',
-    ];
-    let sdkErr = null;
-    for (const url of SDK_URLS) {
-      try {
-        const mod = await import(url);
-        if (!mod.Conversation) throw new Error('Conversation not exported from ' + url);
-        Conversation = mod.Conversation;
-        console.log('[voice] SDK loaded from', url);
-        break;
-      } catch (err) {
-        console.warn('[voice] SDK load failed from', url, err);
-        sdkErr = err;
+    // 3. Create and mount the widget.
+    voiceWidget = document.createElement('elevenlabs-convai');
+    voiceWidget.setAttribute('agent-id', agentId);
+    voiceWidget.setAttribute('always-expanded', 'true');  // Keeps CallButton directly in the DOM
+    document.body.appendChild(voiceWidget);
+
+    // 4. The widget fires this event once, before each call starts. We use it
+    //    to flip the badge to CONNECTING immediately on START click.
+    voiceWidget.addEventListener('elevenlabs-convai:call', (e) => {
+      console.log('[widget] elevenlabs-convai:call', e.detail);
+      if (voiceState === 'idle' || voiceState === 'error') setVoiceState('connecting');
+    });
+
+    // 5. Watch the shadow DOM for aria-label flips so we reflect the real
+    //    connected/disconnected state back into our HUD badges.
+    const waitForShadow = () => {
+      if (voiceWidget.shadowRoot) {
+        widgetObserver = new MutationObserver(() => reflectWidgetState());
+        widgetObserver.observe(voiceWidget.shadowRoot, {
+          childList: true,
+          subtree: true,
+          attributes: true,
+          attributeFilter: ['aria-label'],
+        });
+        widgetReady = true;
+        reflectWidgetState();
+      } else {
+        setTimeout(waitForShadow, 100);
       }
+    };
+    waitForShadow();
+
+    return true;
+  }
+
+  async function startVoice() {
+    clearVoiceError();
+    if (!widgetReady || !voiceWidget) {
+      const ok = await initVoiceWidget();
+      if (!ok) { setVoiceState('error'); return; }
     }
-    if (!Conversation) {
+    const found = findCallButton();
+    if (!found) {
       showVoiceError(
-        'Could not load voice SDK from any CDN: ' + formatVoiceError(sdkErr),
-        'Check network / proxy / content-blocking extension. Tried jsdelivr then esm.sh.'
+        'Widget call button not found yet.',
+        'The widget is still initializing — wait a second and press START again.'
       );
       setVoiceState('error');
       return;
     }
-
-    // STEP 4 — Pick ONE credential by priority and start a single session.
-    // Rules (set by user, do not reintroduce):
-    //  - exactly one attempt — no fallback loop
-    //  - no connect timeout — treat startSession() resolving as "live"
-    //  - only tear down when the user clicks STOP, or the agent / network
-    //    ends the session via onDisconnect
-    // ElevenLabs SessionConfig is a disjoint union — exactly one of
-    // conversationToken / signedUrl / agentId may be set.
-    let attemptCfg = null;
-    let attemptKind = null;
-    if (voiceConfig.conversationToken) {
-      attemptCfg = { conversationToken: voiceConfig.conversationToken, connectionType: 'webrtc' };
-      attemptKind = 'conversationToken+webrtc';
-    } else if (voiceConfig.signedUrl) {
-      attemptCfg = { signedUrl: voiceConfig.signedUrl, connectionType: 'websocket' };
-      attemptKind = 'signedUrl+websocket';
-    } else if (voiceConfig.agentId) {
-      attemptCfg = { agentId: voiceConfig.agentId, connectionType: 'webrtc' };
-      attemptKind = 'agentId+webrtc (public)';
+    if (found.kind === 'start') {
+      setVoiceState('connecting');
+      found.btn.click();   // This triggers the widget's startSession internally.
+      // The MutationObserver will flip us to LISTENING when aria-label becomes "End call".
     } else {
-      const upstream = voiceConfig.upstream || {};
-      const bits = [];
-      if (upstream.token) bits.push('token=' + (upstream.token.status || 'err') + (upstream.token.error ? ' "' + upstream.token.error.slice(0,80) + '"' : ''));
-      if (upstream.signedUrl) bits.push('signedUrl=' + (upstream.signedUrl.status || 'err') + (upstream.signedUrl.error ? ' "' + upstream.signedUrl.error.slice(0,80) + '"' : ''));
-      showVoiceError('No credentials returned from backend.',
-        'Upstream: ' + (bits.join(', ') || '(none)') + '. Click DIAGNOSE to probe config.');
-      setVoiceState('error');
-      return;
+      // Already in a call — just reflect that.
+      setVoiceState('listening');
     }
-    console.log('[voice] starting', attemptKind);
-
-    const sessionConfig = {
-      ...attemptCfg,
-      onConnect: ({ conversationId } = {}) => {
-        console.log('[voice] onConnect conversationId=' + conversationId);
-        setVoiceState('listening');
-      },
-      onDisconnect: (details) => {
-        console.warn('[voice] onDisconnect', details);
-        voiceConversation = null;
-        if (details && details.reason === 'error') {
-          showVoiceError('Voice disconnected: ' + formatVoiceError(details), hintForError(details));
-          setVoiceState('error');
-        } else {
-          // reason='user' (we hit STOP) or reason='agent' (agent ended call) → clean idle.
-          setVoiceState('idle');
-        }
-      },
-      onError: (message, context) => {
-        console.error('[voice] onError', message, context);
-        const synthetic = { message: message || 'error', context };
-        showVoiceError('Voice: ' + (message || 'error'), hintForError(synthetic));
-        // Do not null voiceConversation here — onDisconnect will fire next.
-      },
-      onMessage: (m) => {
-        if (!m?.message) return;
-        const src = m.role || m.source;
-        if (src === 'user') appendTranscript('user', m.message);
-        else if (src === 'agent' || src === 'ai') appendTranscript('agent', m.message);
-      },
-      onStatusChange: ({ status } = {}) => {
-        console.log('[voice] status=' + status);
-      },
-      onModeChange: ({ mode } = {}) => {
-        if (mode === 'speaking') setVoiceState('speaking');
-        else if (mode === 'listening') setVoiceState('listening');
-      },
-    };
-
-    try {
-      voiceConversation = await Conversation.startSession(sessionConfig);
-      console.log('[voice] startSession resolved — session live');
-      // onConnect may fire later (after agent init on Realtime agents). Flip the
-      // badge optimistically so the UI stops showing CONNECTING forever.
-      if (voiceState === 'connecting') setVoiceState('listening');
-    } catch (err) {
-      console.error('[voice] startSession threw:', err);
-      const upstream = voiceConfig.upstream || {};
-      const bits = [];
-      if (upstream.token) bits.push('token=' + (upstream.token.ok ? 'ok' : (upstream.token.status + (upstream.token.error ? ':"' + upstream.token.error.slice(0,80) + '"' : ''))));
-      if (upstream.signedUrl) bits.push('signedUrl=' + (upstream.signedUrl.ok ? 'ok' : (upstream.signedUrl.status + (upstream.signedUrl.error ? ':"' + upstream.signedUrl.error.slice(0,80) + '"' : ''))));
-      showVoiceError(
-        'Could not start voice: ' + formatVoiceError(err),
-        (hintForError(err) || '') + '  Attempted: ' + attemptKind +
-        (bits.length ? '. Upstream: ' + bits.join(', ') : '') + '. Click DIAGNOSE for full probe.'
-      );
-      setVoiceState('error');
-      return;
-    }
-
-    // Pulse orb while agent speaks.
-    const pulseLoop = () => {
-      if (!voiceConversation) return;
-      try {
-        const v = voiceConversation.getOutputVolume?.();
-        if (typeof v === 'number') orbEnergy = Math.max(orbEnergy, v);
-      } catch {}
-      requestAnimationFrame(pulseLoop);
-    };
-    pulseLoop();
   }
 
   async function stopVoice() {
-    if (!voiceConversation) return;
-    try { await voiceConversation.endSession(); } catch {}
-    voiceConversation = null;
+    if (!voiceWidget) { setVoiceState('idle'); return; }
+    const found = findCallButton();
+    if (found && found.kind === 'end') {
+      found.btn.click();   // Widget runs its own end-confirmation + endSession.
+    }
+    // Observer will flip to idle when aria-label becomes "Start a call" again.
+    // Set optimistically so the button text updates immediately.
     setVoiceState('idle');
   }
+
+  // Orb pulse driven by voice state (we no longer have direct SDK audio data,
+  // so synthesize organic pulsing during active states).
+  setInterval(() => {
+    if (voiceState === 'speaking') orbEnergy = Math.max(orbEnergy, 0.55 + Math.random() * 0.25);
+    else if (voiceState === 'listening') orbEnergy = Math.max(orbEnergy, 0.08 + Math.random() * 0.08);
+  }, 90);
 
   // Init
   sizeOrbCanvas();
   setVoiceState('idle');
 </script>
+<!-- Official ElevenLabs Conversational AI embed. The custom element
+     <elevenlabs-convai> is registered by this script; our HUD mounts and
+     drives it after successful passcode auth. Pinned to 0.34.1 (current
+     latest on npm) to avoid surprise breakage. -->
+<script src="https://unpkg.com/@elevenlabs/convai-widget-embed@0.34.1" async type="text/javascript"></script>
 </body>
 </html>

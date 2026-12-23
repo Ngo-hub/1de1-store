@@ -168,60 +168,21 @@ async function handleHudData(req, res) {
   });
 }
 
-// ── ElevenLabs signed URL for browser voice SDK ───────────────────────────────
+// ── Agent config for the ElevenLabs embeddable widget ────────────────────────
+//
+// The agent is configured as public (auth off) with 1de1.shop in the Allowed
+// Origins list, so the <elevenlabs-convai> widget only needs the agent_id —
+// no signed URL or conversation token required.
 
 async function handleVoiceToken(req, res) {
   if (!checkPasscode(req)) return res.status(401).json({ error: 'unauthorized' });
 
   const agentId = process.env.ELEVENLABS_AGENT_ID || '';
-  const apiKey = elevenKey();
-
   if (!agentId) {
     return res.status(503).json({ error: 'config', detail: 'ELEVENLABS_AGENT_ID is not set in Vercel env vars' });
   }
-  if (!apiKey) {
-    return res.status(503).json({ error: 'config', detail: 'ELEVENLABS_API_KEY (or ELEVEN_API_KEY) is not set' });
-  }
 
-  // Fetch BOTH endpoints in parallel — WebRTC agents (ElevenLabs "Realtime"
-  // mode) need a conversation token; WebSocket agents need a signed URL.
-  // Both are scoped by agent_id, so we return whatever each endpoint gives
-  // us and let the browser try WebRTC first.
-  async function probe(url, label) {
-    try {
-      const r = await fetch(url, { headers: { 'xi-api-key': apiKey } });
-      const text = await r.text();
-      console.log(`[voice-token] ${label} status=${r.status}`);
-      if (r.ok) {
-        try { return { ok: true, status: r.status, data: JSON.parse(text) }; }
-        catch { return { ok: false, status: r.status, error: 'non-JSON response' }; }
-      }
-      return { ok: false, status: r.status, error: text.slice(0, 250) };
-    } catch (err) {
-      return { ok: false, status: null, error: err.message };
-    }
-  }
-
-  const [tokenR, signedR] = await Promise.all([
-    probe(
-      `https://api.elevenlabs.io/v1/convai/conversation/token?agent_id=${encodeURIComponent(agentId)}`,
-      'token (webrtc)'
-    ),
-    probe(
-      `https://api.elevenlabs.io/v1/convai/conversation/get_signed_url?agent_id=${encodeURIComponent(agentId)}`,
-      'signedUrl (websocket)'
-    ),
-  ]);
-
-  return res.status(200).json({
-    agentId,
-    conversationToken: tokenR.ok ? tokenR.data.token : null,
-    signedUrl: signedR.ok ? signedR.data.signed_url : null,
-    upstream: {
-      token: { status: tokenR.status, ok: tokenR.ok, error: tokenR.error },
-      signedUrl: { status: signedR.status, ok: signedR.ok, error: signedR.error },
-    },
-  });
+  return res.status(200).json({ agentId });
 }
 
 // ── Voice diagnostics (verify key scope, agent, signed URL) ───────────────────
