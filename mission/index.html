@@ -1267,8 +1267,12 @@
 
   // ═════════════════════════ VOICE ═════════════════════════
   el('voice-btn').addEventListener('click', () => {
+    // Guard against double-click during startup — never call stopVoice()
+    // while we're still negotiating the session (that was the "User-Initiated
+    // Abort" trigger). Only idle/error can start; only listening/speaking can stop.
+    if (voiceState === 'connecting') return;
     if (voiceState === 'idle' || voiceState === 'error') startVoice();
-    else stopVoice();
+    else if (voiceState === 'listening' || voiceState === 'speaking') stopVoice();
   });
 
   function setVoiceState(next) {
@@ -1509,66 +1513,59 @@
       return;
     }
 
-    // STEP 4 — Start the session. The ElevenLabs SDK requires exactly ONE
-    // credential kind: conversationToken (private WebRTC / Realtime), signedUrl
-    // (private WebSocket / Classic), or agentId (public). These are mutually
-    // exclusive in the SDK's type signature. We try in priority order.
-    //
-    // Each attempt races onConnect vs onDisconnect vs timeout — if an attempt
-    // connects and immediately drops, we capture the DisconnectionDetails
-    // instead of silently resetting.
-    const attempts = [];
+    // STEP 4 — Pick ONE credential by priority and start a single session.
+    // Rules (set by user, do not reintroduce):
+    //  - exactly one attempt — no fallback loop
+    //  - no connect timeout — treat startSession() resolving as "live"
+    //  - only tear down when the user clicks STOP, or the agent / network
+    //    ends the session via onDisconnect
+    // ElevenLabs SessionConfig is a disjoint union — exactly one of
+    // conversationToken / signedUrl / agentId may be set.
+    let attemptCfg = null;
+    let attemptKind = null;
     if (voiceConfig.conversationToken) {
-      attempts.push({
-        kind: 'conversationToken+webrtc',
-        cfg: { conversationToken: voiceConfig.conversationToken, connectionType: 'webrtc' },
-      });
-    }
-    if (voiceConfig.signedUrl) {
-      attempts.push({
-        kind: 'signedUrl+websocket',
-        cfg: { signedUrl: voiceConfig.signedUrl, connectionType: 'websocket' },
-      });
-    }
-    if (voiceConfig.agentId) {
-      attempts.push({
-        kind: 'agentId+webrtc (public)',
-        cfg: { agentId: voiceConfig.agentId, connectionType: 'webrtc' },
-      });
-      attempts.push({
-        kind: 'agentId+websocket (public)',
-        cfg: { agentId: voiceConfig.agentId, connectionType: 'websocket' },
-      });
-    }
-
-    if (attempts.length === 0) {
+      attemptCfg = { conversationToken: voiceConfig.conversationToken, connectionType: 'webrtc' };
+      attemptKind = 'conversationToken+webrtc';
+    } else if (voiceConfig.signedUrl) {
+      attemptCfg = { signedUrl: voiceConfig.signedUrl, connectionType: 'websocket' };
+      attemptKind = 'signedUrl+websocket';
+    } else if (voiceConfig.agentId) {
+      attemptCfg = { agentId: voiceConfig.agentId, connectionType: 'webrtc' };
+      attemptKind = 'agentId+webrtc (public)';
+    } else {
+      const upstream = voiceConfig.upstream || {};
+      const bits = [];
+      if (upstream.token) bits.push('token=' + (upstream.token.status || 'err') + (upstream.token.error ? ' "' + upstream.token.error.slice(0,80) + '"' : ''));
+      if (upstream.signedUrl) bits.push('signedUrl=' + (upstream.signedUrl.status || 'err') + (upstream.signedUrl.error ? ' "' + upstream.signedUrl.error.slice(0,80) + '"' : ''));
       showVoiceError('No credentials returned from backend.',
-        'Check ELEVENLABS_AGENT_ID and ELEVENLABS_API_KEY in Vercel env vars.');
+        'Upstream: ' + (bits.join(', ') || '(none)') + '. Click DIAGNOSE to probe config.');
       setVoiceState('error');
       return;
     }
+    console.log('[voice] starting', attemptKind);
 
-    // Per-attempt state. Rebuilt for each attempt.
-    let everConnected = false;
-    let pendingResolve = null;  // called by onConnect (ok) or onDisconnect (fail) or onError (fail)
-
-    const sessionBase = {
-      onConnect: () => {
-        console.log('[voice] onConnect');
-        everConnected = true;
+    const sessionConfig = {
+      ...attemptCfg,
+      onConnect: ({ conversationId } = {}) => {
+        console.log('[voice] onConnect conversationId=' + conversationId);
         setVoiceState('listening');
-        if (pendingResolve) { pendingResolve({ ok: true }); pendingResolve = null; }
       },
       onDisconnect: (details) => {
         console.warn('[voice] onDisconnect', details);
-        if (!everConnected && pendingResolve) {
-          pendingResolve({ ok: false, details });
-          pendingResolve = null;
-          return;
-        }
-        // Normal disconnect after a live session.
         voiceConversation = null;
-        setVoiceState('idle');
+        if (details && details.reason === 'error') {
+          showVoiceError('Voice disconnected: ' + formatVoiceError(details), hintForError(details));
+          setVoiceState('error');
+        } else {
+          // reason='user' (we hit STOP) or reason='agent' (agent ended call) → clean idle.
+          setVoiceState('idle');
+        }
+      },
+      onError: (message, context) => {
+        console.error('[voice] onError', message, context);
+        const synthetic = { message: message || 'error', context };
+        showVoiceError('Voice: ' + (message || 'error'), hintForError(synthetic));
+        // Do not null voiceConversation here — onDisconnect will fire next.
       },
       onMessage: (m) => {
         if (!m?.message) return;
@@ -1576,88 +1573,32 @@
         if (src === 'user') appendTranscript('user', m.message);
         else if (src === 'agent' || src === 'ai') appendTranscript('agent', m.message);
       },
-      onError: (e) => {
-        console.error('[voice] onError', e);
-        if (!everConnected && pendingResolve) {
-          pendingResolve({ ok: false, error: e });
-          pendingResolve = null;
-          return;
-        }
-        const msg = formatVoiceError(e);
-        const hint = hintForError(e);
-        showVoiceError('Voice session: ' + msg, hint);
-        setVoiceState('error');
-        voiceConversation = null;
+      onStatusChange: ({ status } = {}) => {
+        console.log('[voice] status=' + status);
       },
-      onModeChange: ({ mode }) => {
+      onModeChange: ({ mode } = {}) => {
         if (mode === 'speaking') setVoiceState('speaking');
         else if (mode === 'listening') setVoiceState('listening');
       },
     };
 
-    const tried = [];
-    let lastFailure = null;
-
-    for (const a of attempts) {
-      tried.push(a.kind);
-      everConnected = false;
-      lastFailure = null;
-      console.log('[voice] attempting', a.kind);
-
-      const racePromise = new Promise((resolve) => { pendingResolve = resolve; });
-      const timeoutPromise = new Promise((resolve) => setTimeout(() => resolve({ ok: false, timeout: true }), 10000));
-
-      let conv = null;
-      try {
-        conv = await Conversation.startSession({ ...a.cfg, ...sessionBase });
-      } catch (err) {
-        console.warn('[voice] startSession via', a.kind, 'threw:', err);
-        lastFailure = { kind: a.kind, error: err };
-        pendingResolve = null;
-        continue;
-      }
-
-      const result = await Promise.race([racePromise, timeoutPromise]);
-      pendingResolve = null;
-
-      if (result.ok) {
-        voiceConversation = conv;
-        console.log('[voice] connected via', a.kind);
-        break;
-      }
-
-      // Attempt failed — tear down and try the next.
-      lastFailure = { kind: a.kind, ...result };
-      try { await conv.endSession?.(); } catch {}
-    }
-
-    if (!voiceConversation) {
-      let msg = 'Could not start voice';
-      let detailLine = null;
-
-      if (lastFailure?.details) {
-        msg = 'Voice disconnected before connecting';
-        detailLine = formatVoiceError(lastFailure.details);
-      } else if (lastFailure?.error) {
-        msg = 'Voice session error';
-        detailLine = formatVoiceError(lastFailure.error);
-      } else if (lastFailure?.timeout) {
-        msg = 'Voice connection timed out after 10s';
-      }
-
-      const hint = hintForError(lastFailure?.details || lastFailure?.error);
+    try {
+      voiceConversation = await Conversation.startSession(sessionConfig);
+      console.log('[voice] startSession resolved — session live');
+      // onConnect may fire later (after agent init on Realtime agents). Flip the
+      // badge optimistically so the UI stops showing CONNECTING forever.
+      if (voiceState === 'connecting') setVoiceState('listening');
+    } catch (err) {
+      console.error('[voice] startSession threw:', err);
       const upstream = voiceConfig.upstream || {};
-      const upstreamBits = [];
-      if (upstream.token) upstreamBits.push('token=' + (upstream.token.ok ? 'ok' : (upstream.token.status || 'err') + (upstream.token.error ? ':"' + upstream.token.error.slice(0,80) + '"' : '')));
-      if (upstream.signedUrl) upstreamBits.push('signedUrl=' + (upstream.signedUrl.ok ? 'ok' : (upstream.signedUrl.status || 'err') + (upstream.signedUrl.error ? ':"' + upstream.signedUrl.error.slice(0,80) + '"' : '')));
-
-      const parts = [];
-      if (detailLine) parts.push(detailLine);
-      parts.push('Tried: ' + tried.join(' → '));
-      if (upstreamBits.length) parts.push('Upstream: ' + upstreamBits.join(', '));
-      parts.push('Click DIAGNOSE for full probe.');
-
-      showVoiceError(msg, (hint ? hint + ' ' : '') + parts.join('  ·  '));
+      const bits = [];
+      if (upstream.token) bits.push('token=' + (upstream.token.ok ? 'ok' : (upstream.token.status + (upstream.token.error ? ':"' + upstream.token.error.slice(0,80) + '"' : ''))));
+      if (upstream.signedUrl) bits.push('signedUrl=' + (upstream.signedUrl.ok ? 'ok' : (upstream.signedUrl.status + (upstream.signedUrl.error ? ':"' + upstream.signedUrl.error.slice(0,80) + '"' : ''))));
+      showVoiceError(
+        'Could not start voice: ' + formatVoiceError(err),
+        (hintForError(err) || '') + '  Attempted: ' + attemptKind +
+        (bits.length ? '. Upstream: ' + bits.join(', ') : '') + '. Click DIAGNOSE for full probe.'
+      );
       setVoiceState('error');
       return;
     }
