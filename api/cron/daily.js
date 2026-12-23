@@ -1,7 +1,7 @@
 export const config = { maxDuration: 60 };
 
 import { getSalesSummary, getTopProducts, registerOrdersWebhook } from '../../lib/shopify.js';
-import { getAdInsights, summarizeAdInsights } from '../../lib/meta.js';
+import { getAdInsights, summarizeAdInsights, pickGiveawayWinner } from '../../lib/meta.js';
 
 const SID = () => process.env.TWILIO_ACCOUNT_SID;
 const AUTH = () => process.env.TWILIO_AUTH_TOKEN;
@@ -178,6 +178,26 @@ async function handleAgentSnapshot(req, res) {
   }
 }
 
+// ── Giveaway picker ───────────────────────────────────────────────────────────
+
+async function handleGiveawayPick(req, res) {
+  const secret = process.env.JARVIS_TOOL_SECRET || '';
+  const provided = req.headers['x-jarvis-secret'] || '';
+  if (!secret || provided !== secret) return res.status(403).json({ error: 'forbidden' });
+
+  const postUrl = req.query.post_url || null;
+  const requireTag = req.query.require_tag === 'true';
+
+  try {
+    const result = await pickGiveawayWinner({ postUrl, requireTag });
+    console.log(`[activity] giveaway_winner username=${result.winner} entries=${result.total_entries} post=${result.post_url}`);
+    return res.status(200).json(result);
+  } catch (err) {
+    console.error('[giveaway] error:', err.message);
+    return res.status(500).json({ error: err.message });
+  }
+}
+
 // ── Webhook registration ───────────────────────────────────────────────────────
 
 async function handleRegisterWebhook(req, res) {
@@ -204,6 +224,7 @@ export default async function handler(req, res) {
   if (action === 'data') return handleData(req, res);
   if (action === 'agent-snapshot') return handleAgentSnapshot(req, res);
   if (action === 'register-webhook') return handleRegisterWebhook(req, res);
+  if (action === 'giveaway-pick') return handleGiveawayPick(req, res);
 
   // Vercel cron sends GET; allow POST for manual testing
   if (req.method !== 'GET' && req.method !== 'POST') return res.status(405).end();
