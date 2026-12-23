@@ -9,6 +9,7 @@ import {
   postApprovedPiece,
   checkMetaScopes,
   getPiece,
+  telegramRegisterWebhook,
 } from '../../lib/marketing.js';
 
 const SID = () => process.env.TWILIO_ACCOUNT_SID;
@@ -400,6 +401,26 @@ async function handleMetaScopesCheck(req, res) {
   }
 }
 
+async function handleTelegramSetup(req, res) {
+  if (!checkPasscode(req)) return res.status(401).json({ error: 'unauthorized' });
+  try {
+    const result = await telegramRegisterWebhook(originBase(req));
+    // Don't echo the secret_token back, even though it's just the passcode.
+    const info = { ...result.info };
+    delete info.url;  // contains query params; webhook URL already returned separately
+    return res.status(200).json({
+      ok: true,
+      webhook_url: result.webhookUrl,
+      pending_update_count: info.pending_update_count,
+      last_error_message: info.last_error_message || null,
+      has_custom_certificate: info.has_custom_certificate || false,
+    });
+  } catch (err) {
+    console.error('[cron/daily] telegram-setup error:', err.message);
+    return res.status(500).json({ error: err.message });
+  }
+}
+
 // ── Giveaway picker ───────────────────────────────────────────────────────────
 
 async function handleGiveawayPick(req, res) {
@@ -455,6 +476,7 @@ export default async function handler(req, res) {
   if (action === 'marketing-propose') return handleMarketingPropose(req, res);
   if (action === 'marketing-post') return handleMarketingPost(req, res);
   if (action === 'meta-scopes-check') return handleMetaScopesCheck(req, res);
+  if (action === 'telegram-setup') return handleTelegramSetup(req, res);
 
   // Vercel cron sends GET; allow POST for manual testing
   if (req.method !== 'GET' && req.method !== 'POST') return res.status(405).end();
