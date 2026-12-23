@@ -527,6 +527,31 @@
     padding-left: 10px;
   }
   .voice-error .err-close:hover { color: #ff6b7a; }
+  .voice-error .err-actions { margin-top: 8px; display: flex; gap: 8px; }
+  .voice-error .err-btn {
+    background: transparent;
+    border: 1px solid rgba(255,107,122,0.4);
+    color: #ff6b7a;
+    font-family: var(--mono);
+    font-size: 9.5px;
+    letter-spacing: 0.25em;
+    padding: 5px 10px;
+    cursor: pointer;
+  }
+  .voice-error .err-btn:hover { background: rgba(255,107,122,0.08); }
+  .voice-error pre {
+    background: rgba(0,0,0,0.3);
+    border: 1px solid rgba(255,107,122,0.2);
+    padding: 8px;
+    margin-top: 8px;
+    overflow: auto;
+    max-height: 260px;
+    font-size: 10px;
+    color: var(--ink);
+    letter-spacing: 0;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
 
   /* ─────────── LEGACY DASHBOARD (compact) ─────────── */
   #dashboard {
@@ -1302,20 +1327,81 @@
     t.scrollTop = t.scrollHeight;
   }
 
-  function showVoiceError(msg, hint) {
+  // Map common WebSocket close codes to plain-language hints.
+  const WS_CODE_HINTS = {
+    1006: 'WebSocket dropped without a close frame — usually a proxy/CSP block, or ElevenLabs refused the handshake before completing it.',
+    1008: 'Policy violation — signed URL rejected. Usually API key missing Conversational AI / Agents scope, or the agent requires auth and the signed URL was invalid.',
+    1011: 'ElevenLabs server error — try again in a minute.',
+    3000: 'ElevenLabs rejected auth — your API key is probably missing the convai scope. Regenerate the key with Conversational AI permissions.',
+    3003: 'Agent not found or not published — verify ELEVENLABS_AGENT_ID and the agent is published in ElevenLabs.',
+    4001: 'Invalid / expired auth token — signed URL may have expired before use.',
+    4003: 'Agent requires authentication — signed URL could not be minted. Check key scope and agent security tab.',
+    4004: 'Origin not allowlisted — in the ElevenLabs agent settings → Security, add your domain to Allowed Origins (e.g. https://1de1.shop).',
+  };
+
+  function formatVoiceError(e) {
+    if (!e) return 'unknown';
+    if (typeof CloseEvent !== 'undefined' && e instanceof CloseEvent) {
+      const parts = ['WS closed code=' + e.code];
+      if (e.reason) parts.push('reason="' + e.reason + '"');
+      parts.push(e.wasClean ? 'clean' : 'abrupt');
+      return parts.join(' ');
+    }
+    if (typeof e === 'object' && e !== null && ('code' in e || 'reason' in e) && !e.message) {
+      return 'WS closed code=' + (e.code ?? '?') +
+             (e.reason ? ' reason="' + e.reason + '"' : '');
+    }
+    if (e instanceof Error) return e.message || e.name || 'Error';
+    if (typeof e === 'string') return e;
+    try { return JSON.stringify(e); } catch { return String(e); }
+  }
+
+  function hintForError(e) {
+    const code = typeof e === 'object' && e !== null ? e.code : null;
+    if (code != null && WS_CODE_HINTS[code]) return WS_CODE_HINTS[code];
+    const msg = (formatVoiceError(e) || '').toLowerCase();
+    if (/origin|cors|allowed/.test(msg)) return 'Add your domain to Allowed Origins in the ElevenLabs agent → Security tab.';
+    if (/auth|unauthor|401|403/.test(msg)) return 'API key may lack Conversational AI scope. Regenerate with convai read + write permissions.';
+    if (/agent/.test(msg) && /not.*found|404/.test(msg)) return 'ELEVENLABS_AGENT_ID is wrong or the agent is deleted/unpublished.';
+    if (/webrtc|rtcp|ice/.test(msg)) return 'Agent may be in Realtime (WebRTC) mode — see the diagnostic for what the server returned.';
+    return null;
+  }
+
+  function showVoiceError(msg, hint, { withDiag = true } = {}) {
     const e = el('voice-error');
     e.innerHTML =
       '<span class="err-close" id="err-close" title="dismiss">✕</span>' +
       '<div>! ' + esc(msg) + '</div>' +
-      (hint ? '<div class="err-hint">↳ ' + esc(hint) + '</div>' : '');
+      (hint ? '<div class="err-hint">↳ ' + esc(hint) + '</div>' : '') +
+      (withDiag ? '<div class="err-actions"><button class="err-btn" id="err-diag">DIAGNOSE</button></div>' : '') +
+      '<div id="err-diag-out"></div>';
     e.classList.add('show');
     const close = el('err-close');
     if (close) close.addEventListener('click', clearVoiceError);
+    const diag = el('err-diag');
+    if (diag) diag.addEventListener('click', runVoiceDiag);
   }
   function clearVoiceError() {
     const e = el('voice-error');
     e.innerHTML = '';
     e.classList.remove('show');
+  }
+
+  async function runVoiceDiag() {
+    const btn = el('err-diag');
+    const out = el('err-diag-out');
+    if (btn) { btn.disabled = true; btn.textContent = 'RUNNING…'; }
+    try {
+      const r = await fetch('/api/cron/daily?action=voice-diag', {
+        headers: { Authorization: 'Bearer ' + passcode },
+      });
+      const body = await r.json();
+      out.innerHTML = '<pre>' + esc(JSON.stringify(body, null, 2)) + '</pre>';
+    } catch (err) {
+      out.innerHTML = '<pre>' + esc('diag failed: ' + (err.message || err)) + '</pre>';
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = 'DIAGNOSE'; }
+    }
   }
 
   async function startVoice() {
@@ -1379,19 +1465,19 @@
       return;
     }
 
-    // STEP 3 — Load the ElevenLabs browser SDK from CDN.
+    // STEP 3 — Load the ElevenLabs browser SDK from CDN (latest, which supports WebRTC for Realtime agents).
     let Conversation;
     try {
-      const mod = await import('https://esm.sh/@elevenlabs/client@0.4.0');
+      const mod = await import('https://esm.sh/@elevenlabs/client@0.3.3');
       Conversation = mod.Conversation;
       if (!Conversation) throw new Error('Conversation class not exported from SDK');
     } catch (err) {
-      showVoiceError('Could not load voice SDK: ' + (err.message || err), 'Check network / CDN access.');
+      showVoiceError('Could not load voice SDK: ' + formatVoiceError(err), 'Check network / CDN access.');
       setVoiceState('error');
       return;
     }
 
-    // STEP 4 — Start the session. Prefer signedUrl (auth agents); fall back to agentId (public agents).
+    // STEP 4 — Start the session. Try signedUrl, then agentId; for each try websocket then webrtc.
     const sessionBase = {
       onConnect: () => setVoiceState('listening'),
       onDisconnect: () => {
@@ -1405,8 +1491,9 @@
       },
       onError: (e) => {
         console.error('[voice] runtime', e);
-        const msg = e?.message || (typeof e === 'string' ? e : 'session error');
-        showVoiceError('Voice session: ' + msg);
+        const msg = formatVoiceError(e);
+        const hint = hintForError(e);
+        showVoiceError('Voice session: ' + msg, hint);
         setVoiceState('error');
         voiceConversation = null;
       },
@@ -1417,8 +1504,14 @@
     };
 
     const attempts = [];
-    if (voiceConfig.signedUrl) attempts.push({ kind: 'signedUrl', cfg: { signedUrl: voiceConfig.signedUrl } });
-    if (voiceConfig.agentId) attempts.push({ kind: 'agentId',   cfg: { agentId:   voiceConfig.agentId   } });
+    if (voiceConfig.signedUrl) {
+      attempts.push({ kind: 'signedUrl+ws',    cfg: { signedUrl: voiceConfig.signedUrl } });
+      attempts.push({ kind: 'signedUrl+webrtc', cfg: { signedUrl: voiceConfig.signedUrl, connectionType: 'webrtc' } });
+    }
+    if (voiceConfig.agentId) {
+      attempts.push({ kind: 'agentId+ws',     cfg: { agentId: voiceConfig.agentId } });
+      attempts.push({ kind: 'agentId+webrtc', cfg: { agentId: voiceConfig.agentId, connectionType: 'webrtc' } });
+    }
 
     if (attempts.length === 0) {
       showVoiceError('No signedUrl or agentId returned from backend.',
@@ -1428,9 +1521,12 @@
     }
 
     let lastErr = null;
+    const triedKinds = [];
     for (const a of attempts) {
+      triedKinds.push(a.kind);
       try {
         voiceConversation = await Conversation.startSession({ ...a.cfg, ...sessionBase });
+        console.log('[voice] startSession ok via', a.kind);
         lastErr = null;
         break;
       } catch (err) {
@@ -1440,14 +1536,16 @@
     }
 
     if (!voiceConversation) {
-      const msg = lastErr?.message || (lastErr?.toString?.() || 'unknown');
-      let hint = null;
-      if (/agent/i.test(msg) || /not.*found/i.test(msg)) {
-        hint = 'Check that ELEVENLABS_AGENT_ID matches a live agent in your ElevenLabs account.';
-      } else if (/auth|401|403/i.test(msg)) {
-        hint = 'The agent requires auth but the signed URL fetch failed. Check ELEVENLABS_API_KEY scope.';
+      const msg = formatVoiceError(lastErr);
+      const hint = hintForError(lastErr)
+        || ('Tried: ' + triedKinds.join(', ') + '. Click DIAGNOSE to probe ElevenLabs config server-side.');
+      if (voiceConfig.upstreamStatus) {
+        showVoiceError('Could not start voice: ' + msg,
+          'Server voice-token upstream=' + voiceConfig.upstreamStatus + ' err="' +
+          (voiceConfig.upstreamError || '').slice(0, 160) + '" — ' + hint);
+      } else {
+        showVoiceError('Could not start voice: ' + msg, hint);
       }
-      showVoiceError('Could not start voice: ' + msg, hint);
       setVoiceState('error');
       return;
     }

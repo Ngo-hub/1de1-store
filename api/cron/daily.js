@@ -189,12 +189,13 @@ async function handleVoiceToken(req, res) {
       `https://api.elevenlabs.io/v1/convai/conversation/get_signed_url?agent_id=${encodeURIComponent(agentId)}`,
       { headers: { 'xi-api-key': apiKey } }
     );
+    console.log(`[voice-token] get_signed_url status=${r.status} agent=${agentId.slice(0, 10)}…`);
     if (r.ok) {
       const data = await r.json();
       return res.status(200).json({ agentId, signedUrl: data.signed_url, method: 'signed-url' });
     }
     const errText = await r.text();
-    console.warn('[voice-token] get_signed_url', r.status, errText.slice(0, 300));
+    console.warn('[voice-token] get_signed_url FAILED', r.status, errText.slice(0, 300));
     // Fall through — client can still try the public-agent path with agentId alone.
     return res.status(200).json({
       agentId,
@@ -212,6 +213,61 @@ async function handleVoiceToken(req, res) {
       error: err.message,
     });
   }
+}
+
+// ── Voice diagnostics (verify key scope, agent, signed URL) ───────────────────
+
+async function handleVoiceDiag(req, res) {
+  if (!checkPasscode(req)) return res.status(401).json({ error: 'unauthorized' });
+
+  const agentId = process.env.ELEVENLABS_AGENT_ID || '';
+  const apiKey = elevenKey();
+
+  const env = {
+    agentIdSet: !!agentId,
+    agentIdPrefix: agentId ? agentId.slice(0, 10) + '…' : null,
+    apiKeySet: !!apiKey,
+    apiKeyPrefix: apiKey ? apiKey.slice(0, 10) + '…' : null,
+  };
+
+  if (!agentId || !apiKey) {
+    return res.status(200).json({ env, checks: null, hint: 'Missing env vars — nothing to probe.' });
+  }
+
+  async function probe(url, label) {
+    try {
+      const r = await fetch(url, { headers: { 'xi-api-key': apiKey } });
+      let body = '';
+      try { body = (await r.text()).slice(0, 400); } catch {}
+      let parsed = null;
+      try { parsed = JSON.parse(body); } catch {}
+      return { label, status: r.status, ok: r.ok, body: parsed || body };
+    } catch (err) {
+      return { label, status: null, ok: false, error: err.message };
+    }
+  }
+
+  const [user, agent, signed] = await Promise.all([
+    probe('https://api.elevenlabs.io/v1/user', 'user (key-works)'),
+    probe(`https://api.elevenlabs.io/v1/convai/agents/${encodeURIComponent(agentId)}`, 'agent (key-has-convai-scope)'),
+    probe(`https://api.elevenlabs.io/v1/convai/conversation/get_signed_url?agent_id=${encodeURIComponent(agentId)}`, 'signed-url'),
+  ]);
+
+  // Build a plain-language verdict.
+  const verdicts = [];
+  if (!user.ok)   verdicts.push('API key itself failed on /v1/user — key is invalid or revoked.');
+  else            verdicts.push('API key works (base auth OK).');
+  if (user.ok && !agent.ok) {
+    if (agent.status === 401 || agent.status === 403) verdicts.push('Key lacks Conversational AI / Agents permission — regenerate the key with convai_read + convai_write scopes.');
+    else if (agent.status === 404) verdicts.push('Agent not found — ELEVENLABS_AGENT_ID does not match any agent on this account.');
+    else verdicts.push(`Agent fetch returned ${agent.status}.`);
+  }
+  if (agent.ok && !signed.ok) {
+    verdicts.push(`Signed URL fetch returned ${signed.status} — agent exists but cannot mint a signed URL (check agent's "Requires auth" setting & allowed origins).`);
+  }
+  if (signed.ok) verdicts.push('Signed URL fetch OK.');
+
+  return res.status(200).json({ env, checks: { user, agent, signed }, verdicts });
 }
 
 // ── ElevenLabs agent snapshot ─────────────────────────────────────────────────
@@ -323,6 +379,7 @@ export default async function handler(req, res) {
   if (action === 'data') return handleData(req, res);
   if (action === 'hud-data') return handleHudData(req, res);
   if (action === 'voice-token') return handleVoiceToken(req, res);
+  if (action === 'voice-diag') return handleVoiceDiag(req, res);
   if (action === 'agent-snapshot') return handleAgentSnapshot(req, res);
   if (action === 'register-webhook') return handleRegisterWebhook(req, res);
   if (action === 'giveaway-pick') return handleGiveawayPick(req, res);
