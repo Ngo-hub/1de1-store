@@ -261,6 +261,28 @@
     .lines .ln p{font-size:14px}
   }
   @media(prefers-reduced-motion:reduce){#h1a,#h1b{animation:none}.tile,.lines .ln{transition:none}}
+
+  /* bundle band: readable copy + the two sets */
+  .band p{color:#e4ded3!important;font-weight:300;font-size:16px}
+  .band h2{color:#fff}
+  .sets{grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-top:3vh}
+  .set{background:#f3efe7;border:0;cursor:pointer;padding:22px 22px 20px;text-align:left;color:var(--ink);font:inherit;transition:background .3s}
+  .set:hover{background:#fff}
+  .set .ph{position:relative;aspect-ratio:4/5;transition:transform .5s cubic-bezier(.2,.7,.2,1)}
+  .set:hover .ph{transform:translateY(-4px)}
+  .set .ph img{position:absolute;left:50%;transform:translateX(-50%);object-fit:contain;filter:drop-shadow(0 18px 18px rgba(40,30,20,.18))}
+  .set .ph .bot{bottom:0;height:62%;width:auto;max-width:100%}
+  .set .ph .top{top:0;height:52%;width:auto;max-width:100%;z-index:2}
+  .set .nm{margin-top:14px;font-family:'Inter',sans-serif;font-weight:500;font-size:10.5px;letter-spacing:.24em;text-transform:uppercase}
+  .set .cl{margin-top:4px;font-family:'Inter',sans-serif;font-weight:300;font-size:12px;color:#6d675d}
+  .set .pr{margin-top:8px;font-family:'Bodoni Moda',Georgia,serif;font-size:30px}
+  .set .pr s{font-family:'Inter',sans-serif;font-size:13px;color:#8f897e;margin-left:8px;font-weight:300}
+  .band .set{margin-top:0;background:#f3efe7;border:0;border-radius:0;color:var(--ink);text-transform:none;letter-spacing:normal;font-family:inherit;font-size:inherit;padding:22px 22px 20px}
+  .band .set:hover{background:#fff}
+  .set .ph .bot{height:70%}
+  .set .ph .top{height:58%;top:-2%}
+  @media(min-width:821px){.set .ph{aspect-ratio:auto;height:400px}}
+  @media(max-width:820px){.sets{gap:10px}.set{padding:12px 12px 14px}.set .nm{font-size:9px;letter-spacing:.16em}.set .cl{font-size:11px}.set .pr{font-size:22px}}
 </style>
 </head>
 <body>
@@ -302,12 +324,13 @@
 <!-- 4. bundle -->
 <section class="band reveal" id="band">
   <div>
-    <span class="kick" style="color:#bdb8ae">Holiday Bundle</span>
+    <span class="kick" style="color:#d9c3a0">Make it a bundle</span>
     <h2>The sweats, and either hoodie.</h2>
     <p>Pick the Reflection Sweats and the Fleece Zip or the Chunky-Zip. Add both to your bag and the set price comes off at checkout.</p>
     <button id="bandgo">Shop the set ›</button>
   </div>
   <div class="big">$145<small id="bandsave">THE SET</small></div>
+  <div class="sets" id="sets"></div>
 </section>
 
 <!-- 5. info -->
@@ -342,7 +365,7 @@ const STORY={
   'Chunky-Zip Hoodie':'The big one. An oversized zipper splits the logo right down the middle.'
 };
 const ROMAN=['','I','II','III','IV','V','VI','VII','VIII','IX','X'];
-const BUNDLE={name:'Holiday Bundle',price:145,pants:'Reflection Sweats',tops:['Fleece Zip Hoodie','Chunky-Zip Hoodie']};
+const BUNDLE={name:'Make it a bundle',price:145,pants:'Reflection Sweats',tops:['Fleece Zip Hoodie','Chunky-Zip Hoodie']};
 function px(){try{if(window.fbq)fbq.apply(null,arguments);}catch(e){}}
 const $=id=>document.getElementById(id);
 const clamp=(v,a=0,b=1)=>Math.min(b,Math.max(a,v));
@@ -439,9 +462,26 @@ function build(){
     renderSizes(i);refreshAdd(i);
   });
   const pants=PRODUCTS.find(q=>q.short===BUNDLE.pants),top=PRODUCTS.find(q=>BUNDLE.tops.includes(q.short));
+  buildSets();
   if(pants&&top){const save=Math.round(parseFloat(pants.price)+parseFloat(top.price)-BUNDLE.price);if(save>0)$('bandsave').textContent='THE SET · SAVE $'+save;}
   document.querySelectorAll('.reveal').forEach(el=>io.observe(el));
   kick();
+}
+// the two bundle sets shown as outfits, matched colors
+const SET_LOOKS={'Fleece Zip Hoodie':{top:'Wine Red with Leopard Gray',pants:'Red',label:'Fleece Zip + Reflection Sweats'},'Chunky-Zip Hoodie':{top:'Black with Rose Red',pants:'Black',label:'Chunky-Zip + Reflection Sweats'}};
+function buildSets(){
+  const wrap=$('sets');if(!wrap)return;wrap.innerHTML='';
+  const pants=PRODUCTS.find(q=>q.short===BUNDLE.pants);if(!pants)return;
+  BUNDLE.tops.forEach(name=>{
+    const top=PRODUCTS.find(q=>q.short===name),look=SET_LOOKS[name];if(!top||!look)return;
+    const tc=top.colors.find(c=>c.name===look.top)||top.colors[0],pc=pants.colors.find(c=>c.name===look.pants)||pants.colors[0];
+    const full=Math.round(parseFloat(top.price)+parseFloat(pants.price));
+    const b=document.createElement('button');b.className='set';
+    b.innerHTML='<div class="ph"><img class="bot" src="'+(pc.cut||pc.front)+'" alt="'+pants.short+' in '+pc.name+'" loading="lazy" decoding="async"><img class="top" src="'+(tc.cut||tc.front)+'" alt="'+top.short+' in '+tc.name+'" loading="lazy" decoding="async"></div>'+
+      '<div class="nm">'+look.label+'</div><div class="cl">Shown in '+tc.name.split(' with ')[0]+' · any color, any size</div><div class="pr">$'+BUNDLE.price+'<s>$'+full+'</s></div>';
+    b.onclick=()=>goTo(name);
+    wrap.appendChild(b);
+  });
 }
 function renderSizes(i){
   const p=PRODUCTS[i],wrap=pieceEls[i].el.querySelector('#sz'+i);wrap.innerHTML='';
