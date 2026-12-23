@@ -1465,14 +1465,15 @@
       return;
     }
 
-    // STEP 3 — Load the ElevenLabs browser SDK from CDN (latest, which supports WebRTC for Realtime agents).
+    // STEP 3 — Load the ElevenLabs browser SDK (bundled locally via esbuild from @elevenlabs/client).
     let Conversation;
     try {
-      const mod = await import('https://esm.sh/@elevenlabs/client@0.3.3');
+      const mod = await import('./elevenlabs-bundle.js');
       Conversation = mod.Conversation;
-      if (!Conversation) throw new Error('Conversation class not exported from SDK');
+      if (!Conversation) throw new Error('Conversation class not exported from bundle');
     } catch (err) {
-      showVoiceError('Could not load voice SDK: ' + formatVoiceError(err), 'Check network / CDN access.');
+      showVoiceError('Could not load voice SDK bundle: ' + formatVoiceError(err),
+        'Run `npm run build` locally, or confirm Vercel build step ran. The file should be at /mission/elevenlabs-bundle.js.');
       setVoiceState('error');
       return;
     }

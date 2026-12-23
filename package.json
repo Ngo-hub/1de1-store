@@ -2,7 +2,14 @@
   "name": "1de1-store",
   "version": "1.0.0",
   "type": "module",
+  "scripts": {
+    "build": "esbuild build/elevenlabs-entry.mjs --bundle --format=esm --outfile=mission/elevenlabs-bundle.js --platform=browser --target=es2020 --minify"
+  },
   "dependencies": {
-    "@anthropic-ai/sdk": "^1.0.0"
+    "@anthropic-ai/sdk": "^1.0.0",
+    "@elevenlabs/client": "latest"
+  },
+  "devDependencies": {
+    "esbuild": "^0.24.0"
   }
 }
