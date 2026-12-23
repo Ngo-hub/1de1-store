@@ -1465,15 +1465,33 @@
       return;
     }
 
-    // STEP 3 — Load the ElevenLabs browser SDK (bundled locally via esbuild from @elevenlabs/client).
+    // STEP 3 — Load the ElevenLabs browser SDK from a CDN.
+    // Pinned to @elevenlabs/client@1.44.1 (verified on npm).
+    // Primary: jsdelivr (/+esm bundles dependencies into one ESM file).
+    // Fallback: esm.sh.
     let Conversation;
-    try {
-      const mod = await import('./elevenlabs-bundle.js');
-      Conversation = mod.Conversation;
-      if (!Conversation) throw new Error('Conversation class not exported from bundle');
-    } catch (err) {
-      showVoiceError('Could not load voice SDK bundle: ' + formatVoiceError(err),
-        'Run `npm run build` locally, or confirm Vercel build step ran. The file should be at /mission/elevenlabs-bundle.js.');
+    const SDK_URLS = [
+      'https://cdn.jsdelivr.net/npm/@elevenlabs/client@1.44.1/+esm',
+      'https://esm.sh/@elevenlabs/client@1.44.1',
+    ];
+    let sdkErr = null;
+    for (const url of SDK_URLS) {
+      try {
+        const mod = await import(url);
+        if (!mod.Conversation) throw new Error('Conversation not exported from ' + url);
+        Conversation = mod.Conversation;
+        console.log('[voice] SDK loaded from', url);
+        break;
+      } catch (err) {
+        console.warn('[voice] SDK load failed from', url, err);
+        sdkErr = err;
+      }
+    }
+    if (!Conversation) {
+      showVoiceError(
+        'Could not load voice SDK from any CDN: ' + formatVoiceError(sdkErr),
+        'Check network / proxy / content-blocking extension. Tried jsdelivr then esm.sh.'
+      );
       setVoiceState('error');
       return;
     }

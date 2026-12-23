@@ -1,10 +1,8 @@
 # Claude Code
 .claude/
 
-# npm / build artifacts
+# npm
 node_modules/
-package-lock.json
-mission/elevenlabs-bundle.js
 
 # OS
 .DS_Store
