@@ -9,7 +9,7 @@
 <meta property="og:site_name" content="1DE1">
 <meta property="og:title" content="1DE1 — A Moment in Time">
 <meta property="og:description" content="Five pieces. Every graphic cut by hand from vintage archives. Out now.">
-<meta property="og:url" content="https://1de1.shop/story">
+<meta property="og:url" content="https://1de1.shop/">
 <meta property="og:image" content="https://1de1.shop/drop/art/share.jpg">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:image" content="https://1de1.shop/drop/art/share.jpg">
@@ -283,6 +283,19 @@
   .set .ph .top{height:58%;top:-2%}
   @media(min-width:821px){.set .ph{aspect-ratio:auto;height:400px}}
   @media(max-width:820px){.sets{gap:10px}.set{padding:12px 12px 14px}.set .nm{font-size:9px;letter-spacing:.16em}.set .cl{font-size:11px}.set .pr{font-size:22px}}
+
+  /* email list */
+  .join{padding:16vh 7vw 4vh;max-width:900px}
+  .join h2{font-family:'Bodoni Moda',Georgia,serif;font-weight:400;font-style:italic;font-size:clamp(38px,4.6vw,72px);letter-spacing:-.015em;margin-top:14px;line-height:1}
+  .join p{margin-top:14px;font-weight:300;color:#4a4640;max-width:480px;line-height:1.55}
+  .jform{margin-top:26px;display:flex;max-width:520px;border-bottom:1px solid var(--ink)}
+  .jform input{flex:1;border:0;background:transparent;padding:14px 0;font-family:'Inter',sans-serif;font-weight:300;font-size:16px;color:var(--ink);outline:none;min-width:0}
+  .jform button{border:0;background:transparent;font-family:'Inter',sans-serif;font-weight:500;font-size:11px;letter-spacing:.32em;text-transform:uppercase;cursor:pointer;padding:0 0 0 18px;color:var(--ink)}
+  .jform button:disabled{color:var(--muted)}
+  .nerr{margin-top:10px;font-size:12px;color:#b03a2e;min-height:14px}
+  .nmsg{display:none;margin-top:18px;font-family:'Bodoni Moda',Georgia,serif;font-style:italic;font-size:22px}
+  .nmsg.show{display:block}
+  @media(max-width:820px){.join{padding:12vh 22px 2vh}}
 </style>
 </head>
 <body>
@@ -331,6 +344,19 @@
   </div>
   <div class="big">$145<small id="bandsave">THE SET</small></div>
   <div class="sets" id="sets"></div>
+</section>
+
+<!-- email list -->
+<section class="join reveal" id="join">
+  <span class="kick">The list</span>
+  <h2>Be first for the next moment.</h2>
+  <p>Join the 1DE1 list for early access to drops and codes for subscribers.</p>
+  <form class="jform" id="notify">
+    <input type="email" id="nemail" name="email" required placeholder="Your email" autocomplete="email" aria-label="Email">
+    <button type="submit" id="nbtn">Join</button>
+  </form>
+  <div class="nerr" id="nerr"></div>
+  <div class="nmsg" id="nmsg">You're on the list. Check your inbox.</div>
 </section>
 
 <!-- 5. info -->
@@ -551,6 +577,20 @@ function frame(){
   });
   if(again)kick();
 }
+const KLAVIYO_PUBLIC_KEY='WKkFRp',KLAVIYO_LIST_ID='QNQJYU',SIGNUP_SOURCE='1DE1 story homepage';
+$('notify').addEventListener('submit',e=>{
+  e.preventDefault();
+  const email=($('nemail').value||'').trim(),btn=$('nbtn'),err=$('nerr');
+  if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)){err.textContent='Enter a valid email';return;}
+  err.textContent='';btn.disabled=true;btn.textContent='Sending…';
+  fetch('https://a.klaviyo.com/client/subscriptions/?company_id='+KLAVIYO_PUBLIC_KEY,{method:'POST',
+    headers:{'Content-Type':'application/json','revision':'2024-10-15'},
+    body:JSON.stringify({data:{type:'subscription',attributes:{custom_source:SIGNUP_SOURCE,profile:{data:{type:'profile',attributes:{email:email}}}},
+      relationships:{list:{data:{type:'list',id:KLAVIYO_LIST_ID}}}}})
+  }).then(r=>{if(!r.ok)throw new Error('signup '+r.status);
+    $('notify').style.display='none';$('nmsg').classList.add('show');px('track','Lead',{content_name:SIGNUP_SOURCE});
+  }).catch(()=>{btn.disabled=false;btn.textContent='Join';err.textContent='Did not go through. Try again.';});
+});
 fetch('/drop/rack-data.json?v='+Date.now()).then(r=>r.json()).then(d=>{PRODUCTS=d;build();});
 kick();
 </script>
