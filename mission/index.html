@@ -1341,6 +1341,19 @@
 
   function formatVoiceError(e) {
     if (!e) return 'unknown';
+    // ElevenLabs DisconnectionDetails
+    if (typeof e === 'object' && e !== null && 'reason' in e && ('message' in e || 'context' in e || 'closeCode' in e)) {
+      const parts = ['reason=' + e.reason];
+      if (e.message) parts.push('message="' + e.message + '"');
+      if (e.closeCode != null) parts.push('closeCode=' + e.closeCode);
+      if (e.closeReason) parts.push('closeReason="' + e.closeReason + '"');
+      if (e.context) {
+        if (e.context.type) parts.push('ctx.type=' + e.context.type);
+        if (e.context.code != null) parts.push('ctx.code=' + e.context.code);
+        if (e.context.reason) parts.push('ctx.reason="' + e.context.reason + '"');
+      }
+      return parts.join(' ');
+    }
     if (typeof CloseEvent !== 'undefined' && e instanceof CloseEvent) {
       const parts = ['WS closed code=' + e.code];
       if (e.reason) parts.push('reason="' + e.reason + '"');
@@ -1348,7 +1361,7 @@
       return parts.join(' ');
     }
     if (typeof e === 'object' && e !== null && ('code' in e || 'reason' in e) && !e.message) {
-      return 'WS closed code=' + (e.code ?? '?') +
+      return 'closed code=' + (e.code ?? '?') +
              (e.reason ? ' reason="' + e.reason + '"' : '');
     }
     if (e instanceof Error) return e.message || e.name || 'Error';
@@ -1496,20 +1509,80 @@
       return;
     }
 
-    // STEP 4 — Start the session. Try signedUrl, then agentId; for each try websocket then webrtc.
+    // STEP 4 — Start the session. The ElevenLabs SDK requires exactly ONE
+    // credential kind: conversationToken (private WebRTC / Realtime), signedUrl
+    // (private WebSocket / Classic), or agentId (public). These are mutually
+    // exclusive in the SDK's type signature. We try in priority order.
+    //
+    // Each attempt races onConnect vs onDisconnect vs timeout — if an attempt
+    // connects and immediately drops, we capture the DisconnectionDetails
+    // instead of silently resetting.
+    const attempts = [];
+    if (voiceConfig.conversationToken) {
+      attempts.push({
+        kind: 'conversationToken+webrtc',
+        cfg: { conversationToken: voiceConfig.conversationToken, connectionType: 'webrtc' },
+      });
+    }
+    if (voiceConfig.signedUrl) {
+      attempts.push({
+        kind: 'signedUrl+websocket',
+        cfg: { signedUrl: voiceConfig.signedUrl, connectionType: 'websocket' },
+      });
+    }
+    if (voiceConfig.agentId) {
+      attempts.push({
+        kind: 'agentId+webrtc (public)',
+        cfg: { agentId: voiceConfig.agentId, connectionType: 'webrtc' },
+      });
+      attempts.push({
+        kind: 'agentId+websocket (public)',
+        cfg: { agentId: voiceConfig.agentId, connectionType: 'websocket' },
+      });
+    }
+
+    if (attempts.length === 0) {
+      showVoiceError('No credentials returned from backend.',
+        'Check ELEVENLABS_AGENT_ID and ELEVENLABS_API_KEY in Vercel env vars.');
+      setVoiceState('error');
+      return;
+    }
+
+    // Per-attempt state. Rebuilt for each attempt.
+    let everConnected = false;
+    let pendingResolve = null;  // called by onConnect (ok) or onDisconnect (fail) or onError (fail)
+
     const sessionBase = {
-      onConnect: () => setVoiceState('listening'),
-      onDisconnect: () => {
+      onConnect: () => {
+        console.log('[voice] onConnect');
+        everConnected = true;
+        setVoiceState('listening');
+        if (pendingResolve) { pendingResolve({ ok: true }); pendingResolve = null; }
+      },
+      onDisconnect: (details) => {
+        console.warn('[voice] onDisconnect', details);
+        if (!everConnected && pendingResolve) {
+          pendingResolve({ ok: false, details });
+          pendingResolve = null;
+          return;
+        }
+        // Normal disconnect after a live session.
         voiceConversation = null;
         setVoiceState('idle');
       },
       onMessage: (m) => {
         if (!m?.message) return;
-        if (m.source === 'user') appendTranscript('user', m.message);
-        else if (m.source === 'ai') appendTranscript('agent', m.message);
+        const src = m.role || m.source;
+        if (src === 'user') appendTranscript('user', m.message);
+        else if (src === 'agent' || src === 'ai') appendTranscript('agent', m.message);
       },
       onError: (e) => {
-        console.error('[voice] runtime', e);
+        console.error('[voice] onError', e);
+        if (!everConnected && pendingResolve) {
+          pendingResolve({ ok: false, error: e });
+          pendingResolve = null;
+          return;
+        }
         const msg = formatVoiceError(e);
         const hint = hintForError(e);
         showVoiceError('Voice session: ' + msg, hint);
@@ -1522,49 +1595,69 @@
       },
     };
 
-    const attempts = [];
-    if (voiceConfig.signedUrl) {
-      attempts.push({ kind: 'signedUrl+ws',    cfg: { signedUrl: voiceConfig.signedUrl } });
-      attempts.push({ kind: 'signedUrl+webrtc', cfg: { signedUrl: voiceConfig.signedUrl, connectionType: 'webrtc' } });
-    }
-    if (voiceConfig.agentId) {
-      attempts.push({ kind: 'agentId+ws',     cfg: { agentId: voiceConfig.agentId } });
-      attempts.push({ kind: 'agentId+webrtc', cfg: { agentId: voiceConfig.agentId, connectionType: 'webrtc' } });
-    }
+    const tried = [];
+    let lastFailure = null;
 
-    if (attempts.length === 0) {
-      showVoiceError('No signedUrl or agentId returned from backend.',
-        'Check ELEVENLABS_AGENT_ID in Vercel env vars.');
-      setVoiceState('error');
-      return;
-    }
-
-    let lastErr = null;
-    const triedKinds = [];
     for (const a of attempts) {
-      triedKinds.push(a.kind);
+      tried.push(a.kind);
+      everConnected = false;
+      lastFailure = null;
+      console.log('[voice] attempting', a.kind);
+
+      const racePromise = new Promise((resolve) => { pendingResolve = resolve; });
+      const timeoutPromise = new Promise((resolve) => setTimeout(() => resolve({ ok: false, timeout: true }), 10000));
+
+      let conv = null;
       try {
-        voiceConversation = await Conversation.startSession({ ...a.cfg, ...sessionBase });
-        console.log('[voice] startSession ok via', a.kind);
-        lastErr = null;
-        break;
+        conv = await Conversation.startSession({ ...a.cfg, ...sessionBase });
       } catch (err) {
-        console.warn('[voice] startSession via ' + a.kind + ' failed:', err);
-        lastErr = err;
+        console.warn('[voice] startSession via', a.kind, 'threw:', err);
+        lastFailure = { kind: a.kind, error: err };
+        pendingResolve = null;
+        continue;
       }
+
+      const result = await Promise.race([racePromise, timeoutPromise]);
+      pendingResolve = null;
+
+      if (result.ok) {
+        voiceConversation = conv;
+        console.log('[voice] connected via', a.kind);
+        break;
+      }
+
+      // Attempt failed — tear down and try the next.
+      lastFailure = { kind: a.kind, ...result };
+      try { await conv.endSession?.(); } catch {}
     }
 
     if (!voiceConversation) {
-      const msg = formatVoiceError(lastErr);
-      const hint = hintForError(lastErr)
-        || ('Tried: ' + triedKinds.join(', ') + '. Click DIAGNOSE to probe ElevenLabs config server-side.');
-      if (voiceConfig.upstreamStatus) {
-        showVoiceError('Could not start voice: ' + msg,
-          'Server voice-token upstream=' + voiceConfig.upstreamStatus + ' err="' +
-          (voiceConfig.upstreamError || '').slice(0, 160) + '" — ' + hint);
-      } else {
-        showVoiceError('Could not start voice: ' + msg, hint);
+      let msg = 'Could not start voice';
+      let detailLine = null;
+
+      if (lastFailure?.details) {
+        msg = 'Voice disconnected before connecting';
+        detailLine = formatVoiceError(lastFailure.details);
+      } else if (lastFailure?.error) {
+        msg = 'Voice session error';
+        detailLine = formatVoiceError(lastFailure.error);
+      } else if (lastFailure?.timeout) {
+        msg = 'Voice connection timed out after 10s';
       }
+
+      const hint = hintForError(lastFailure?.details || lastFailure?.error);
+      const upstream = voiceConfig.upstream || {};
+      const upstreamBits = [];
+      if (upstream.token) upstreamBits.push('token=' + (upstream.token.ok ? 'ok' : (upstream.token.status || 'err') + (upstream.token.error ? ':"' + upstream.token.error.slice(0,80) + '"' : '')));
+      if (upstream.signedUrl) upstreamBits.push('signedUrl=' + (upstream.signedUrl.ok ? 'ok' : (upstream.signedUrl.status || 'err') + (upstream.signedUrl.error ? ':"' + upstream.signedUrl.error.slice(0,80) + '"' : '')));
+
+      const parts = [];
+      if (detailLine) parts.push(detailLine);
+      parts.push('Tried: ' + tried.join(' → '));
+      if (upstreamBits.length) parts.push('Upstream: ' + upstreamBits.join(', '));
+      parts.push('Click DIAGNOSE for full probe.');
+
+      showVoiceError(msg, (hint ? hint + ' ' : '') + parts.join('  ·  '));
       setVoiceState('error');
       return;
     }

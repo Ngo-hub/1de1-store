@@ -183,36 +183,45 @@ async function handleVoiceToken(req, res) {
     return res.status(503).json({ error: 'config', detail: 'ELEVENLABS_API_KEY (or ELEVEN_API_KEY) is not set' });
   }
 
-  // Try signed-url endpoint first (needed if the agent requires auth).
-  try {
-    const r = await fetch(
-      `https://api.elevenlabs.io/v1/convai/conversation/get_signed_url?agent_id=${encodeURIComponent(agentId)}`,
-      { headers: { 'xi-api-key': apiKey } }
-    );
-    console.log(`[voice-token] get_signed_url status=${r.status} agent=${agentId.slice(0, 10)}…`);
-    if (r.ok) {
-      const data = await r.json();
-      return res.status(200).json({ agentId, signedUrl: data.signed_url, method: 'signed-url' });
+  // Fetch BOTH endpoints in parallel — WebRTC agents (ElevenLabs "Realtime"
+  // mode) need a conversation token; WebSocket agents need a signed URL.
+  // Both are scoped by agent_id, so we return whatever each endpoint gives
+  // us and let the browser try WebRTC first.
+  async function probe(url, label) {
+    try {
+      const r = await fetch(url, { headers: { 'xi-api-key': apiKey } });
+      const text = await r.text();
+      console.log(`[voice-token] ${label} status=${r.status}`);
+      if (r.ok) {
+        try { return { ok: true, status: r.status, data: JSON.parse(text) }; }
+        catch { return { ok: false, status: r.status, error: 'non-JSON response' }; }
+      }
+      return { ok: false, status: r.status, error: text.slice(0, 250) };
+    } catch (err) {
+      return { ok: false, status: null, error: err.message };
     }
-    const errText = await r.text();
-    console.warn('[voice-token] get_signed_url FAILED', r.status, errText.slice(0, 300));
-    // Fall through — client can still try the public-agent path with agentId alone.
-    return res.status(200).json({
-      agentId,
-      signedUrl: null,
-      method: 'public-fallback',
-      upstreamStatus: r.status,
-      upstreamError: errText.slice(0, 300),
-    });
-  } catch (err) {
-    console.error('[voice-token] fetch error', err.message);
-    return res.status(200).json({
-      agentId,
-      signedUrl: null,
-      method: 'public-fallback',
-      error: err.message,
-    });
   }
+
+  const [tokenR, signedR] = await Promise.all([
+    probe(
+      `https://api.elevenlabs.io/v1/convai/conversation/token?agent_id=${encodeURIComponent(agentId)}`,
+      'token (webrtc)'
+    ),
+    probe(
+      `https://api.elevenlabs.io/v1/convai/conversation/get_signed_url?agent_id=${encodeURIComponent(agentId)}`,
+      'signedUrl (websocket)'
+    ),
+  ]);
+
+  return res.status(200).json({
+    agentId,
+    conversationToken: tokenR.ok ? tokenR.data.token : null,
+    signedUrl: signedR.ok ? signedR.data.signed_url : null,
+    upstream: {
+      token: { status: tokenR.status, ok: tokenR.ok, error: tokenR.error },
+      signedUrl: { status: signedR.status, ok: signedR.ok, error: signedR.error },
+    },
+  });
 }
 
 // ── Voice diagnostics (verify key scope, agent, signed URL) ───────────────────
