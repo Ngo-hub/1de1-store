@@ -2,441 +2,1342 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>1DE1 — Mission Control</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>1DE1 // Mission Control</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@300;400;500;600;700&family=Share+Tech+Mono&display=swap" rel="stylesheet">
 <style>
+  :root {
+    --cyan: #00e5ff;
+    --cyan-dim: rgba(0,229,255,0.3);
+    --cyan-faint: rgba(0,229,255,0.08);
+    --amber: #ffb347;
+    --amber-dim: rgba(255,179,71,0.4);
+    --ink: #e8f4ff;
+    --ink-dim: rgba(232,244,255,0.5);
+    --ink-faint: rgba(232,244,255,0.25);
+    --bg: #040814;
+    --bg-panel: rgba(4,12,30,0.55);
+    --mono: 'Share Tech Mono', ui-monospace, Consolas, monospace;
+    --sans: 'Rajdhani', system-ui, sans-serif;
+  }
+
   * { margin: 0; padding: 0; box-sizing: border-box; }
 
+  html, body { height: 100%; }
   body {
-    background: #0b0e12;
-    color: #e8e6e1;
-    font-family: 'Rajdhani', sans-serif;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--sans);
+    overflow: hidden;
+  }
+  body.scrollable { overflow: auto; }
+
+  /* ─────────── AUTH ─────────── */
+  #auth {
     min-height: 100vh;
     display: flex;
     align-items: center;
     justify-content: center;
+    padding: 24px;
   }
-
-  .wrap { width: 100%; max-width: 900px; padding: 24px; }
-
-  /* ── Auth screen ── */
-  #auth {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 20px;
+  .auth-wrap { width: 100%; max-width: 340px; display: flex; flex-direction: column; align-items: center; gap: 20px; }
+  .auth-logo {
+    font-family: var(--mono);
+    font-size: 11px;
+    letter-spacing: 0.4em;
+    color: var(--cyan);
+    text-shadow: 0 0 10px rgba(0,229,255,0.5);
   }
-
-  .logo {
-    font-family: 'Rajdhani', sans-serif;
-    font-size: 13px;
-    font-weight: 700;
-    letter-spacing: 0.25em;
-    color: #6b7280;
-    text-transform: uppercase;
-  }
-
   .auth-box {
-    background: #14181d;
-    border: 1px solid rgba(255,255,255,0.08);
-    border-radius: 8px;
-    padding: 32px;
+    background: var(--bg-panel);
+    backdrop-filter: blur(8px);
+    border: 1px solid var(--cyan-dim);
+    padding: 28px;
     width: 100%;
-    max-width: 340px;
     display: flex;
     flex-direction: column;
     gap: 16px;
+    position: relative;
   }
-
+  .auth-box::before, .auth-box::after,
+  .auth-box > span.corner-lt, .auth-box > span.corner-rt {
+    content: '';
+    position: absolute;
+    width: 14px;
+    height: 14px;
+    border-color: var(--cyan);
+  }
+  .auth-box::before { top: -1px; left: -1px; border-top: 1px solid; border-left: 1px solid; }
+  .auth-box::after  { bottom: -1px; right: -1px; border-bottom: 1px solid; border-right: 1px solid; }
   .auth-box h2 {
-    font-size: 18px;
-    font-weight: 600;
-    letter-spacing: 0.08em;
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 400;
+    letter-spacing: 0.3em;
+    color: var(--cyan);
     text-transform: uppercase;
-    color: #e8e6e1;
   }
-
   input[type="password"] {
-    background: #0b0e12;
-    border: 1px solid rgba(255,255,255,0.12);
-    border-radius: 6px;
-    color: #e8e6e1;
-    font-family: 'Share Tech Mono', monospace;
-    font-size: 15px;
+    background: rgba(0,0,0,0.3);
+    border: 1px solid rgba(0,229,255,0.2);
+    color: var(--ink);
+    font-family: var(--mono);
+    font-size: 14px;
+    letter-spacing: 0.2em;
     padding: 10px 14px;
     width: 100%;
     outline: none;
     transition: border-color 0.15s;
   }
-
-  input[type="password"]:focus {
-    border-color: rgba(255,255,255,0.35);
-  }
-
-  button {
-    background: #e8e6e1;
-    color: #0b0e12;
-    border: none;
-    border-radius: 6px;
-    font-family: 'Rajdhani', sans-serif;
-    font-size: 14px;
-    font-weight: 700;
-    letter-spacing: 0.12em;
+  input[type="password"]:focus { border-color: var(--cyan); box-shadow: 0 0 10px rgba(0,229,255,0.2); }
+  .auth-btn {
+    background: transparent;
+    color: var(--cyan);
+    border: 1px solid var(--cyan);
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 400;
+    letter-spacing: 0.3em;
     text-transform: uppercase;
     padding: 10px 20px;
     cursor: pointer;
-    transition: opacity 0.15s;
+    transition: background 0.15s;
+  }
+  .auth-btn:hover { background: var(--cyan-faint); }
+  .auth-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+  .err { color: #ff6b7a; font-size: 12px; font-family: var(--mono); letter-spacing: 0.1em; min-height: 14px; }
+
+  /* ─────────── HUD ─────────── */
+  #hud {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: radial-gradient(ellipse at center, #0a1a30 0%, #050a18 55%, #020510 100%);
+    overflow: hidden;
+  }
+  #hud.active { display: block; }
+
+  .hud-grid {
+    position: absolute; inset: 0;
+    background-image:
+      linear-gradient(rgba(0,229,255,0.045) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(0,229,255,0.045) 1px, transparent 1px);
+    background-size: 56px 56px;
+    animation: gridDrift 90s linear infinite;
+    mask-image: radial-gradient(ellipse at center, #000 40%, transparent 85%);
+    pointer-events: none;
+  }
+  .hud-scan {
+    position: absolute; inset: 0;
+    background: linear-gradient(transparent 0%, rgba(0,229,255,0.03) 50%, transparent 100%);
+    background-size: 100% 4px;
+    pointer-events: none;
+    mix-blend-mode: screen;
+  }
+  @keyframes gridDrift {
+    from { background-position: 0 0, 0 0; }
+    to   { background-position: 0 56px, 56px 0; }
   }
 
-  button:hover { opacity: 0.85; }
-  button:disabled { opacity: 0.4; cursor: not-allowed; }
+  .corner { position: absolute; width: 28px; height: 28px; border-color: var(--cyan); pointer-events: none; z-index: 6; }
+  .corner.tl { top: 20px; left: 20px; border-top: 1px solid; border-left: 1px solid; }
+  .corner.tr { top: 20px; right: 20px; border-top: 1px solid; border-right: 1px solid; }
+  .corner.bl { bottom: 20px; left: 20px; border-bottom: 1px solid; border-left: 1px solid; }
+  .corner.br { bottom: 20px; right: 20px; border-bottom: 1px solid; border-right: 1px solid; }
 
-  .err { color: #e0555f; font-size: 13px; font-weight: 500; }
+  /* Top strip */
+  .hud-top {
+    position: absolute;
+    top: 40px; left: 56px; right: 56px;
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    z-index: 5;
+  }
+  .brand {
+    font-family: var(--mono);
+    font-size: 13px;
+    letter-spacing: 0.45em;
+    color: var(--cyan);
+    text-shadow: 0 0 14px rgba(0,229,255,0.5);
+    margin-bottom: 12px;
+  }
+  .badges { display: flex; gap: 8px; font-family: var(--mono); font-size: 9px; letter-spacing: 0.3em; }
+  .badge {
+    padding: 4px 10px;
+    border: 1px solid rgba(0,229,255,0.15);
+    color: rgba(0,229,255,0.35);
+    transition: all 0.2s;
+  }
+  .badge.on {
+    color: var(--cyan);
+    border-color: var(--cyan);
+    box-shadow: 0 0 10px rgba(0,229,255,0.3), inset 0 0 8px rgba(0,229,255,0.08);
+  }
+  .badge.on.amber {
+    color: var(--amber);
+    border-color: var(--amber);
+    box-shadow: 0 0 10px rgba(255,179,71,0.3), inset 0 0 8px rgba(255,179,71,0.08);
+  }
 
-  /* ── Dashboard ── */
-  #dashboard { display: none; flex-direction: column; gap: 24px; }
+  .hud-controls { display: flex; gap: 8px; }
+  .ctrl-btn {
+    background: transparent;
+    border: 1px solid var(--cyan-dim);
+    color: var(--cyan);
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: 0.3em;
+    padding: 7px 14px;
+    cursor: pointer;
+  }
+  .ctrl-btn:hover { background: var(--cyan-faint); }
 
-  .header {
+  /* Panels */
+  .panel {
+    background: var(--bg-panel);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    border: 1px solid rgba(0,229,255,0.15);
+    padding: 14px 16px;
+    position: relative;
+  }
+  .panel::before {
+    content: '';
+    position: absolute;
+    top: -1px; left: 14px;
+    width: 32px; height: 1px;
+    background: var(--cyan);
+    box-shadow: 0 0 6px rgba(0,229,255,0.6);
+  }
+  .panel h3 {
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: 0.35em;
+    color: var(--cyan);
+    margin-bottom: 14px;
+    text-shadow: 0 0 6px rgba(0,229,255,0.4);
+  }
+
+  /* Left column */
+  .hud-left {
+    position: absolute;
+    top: 120px; left: 56px;
+    width: 280px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    z-index: 4;
+    max-height: calc(100vh - 220px);
+  }
+
+  .vital { margin-bottom: 12px; }
+  .vital:last-child { margin-bottom: 0; }
+  .vital-row {
+    display: flex;
+    justify-content: space-between;
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: 0.2em;
+    margin-bottom: 5px;
+  }
+  .vital-row label { color: var(--ink-dim); }
+  .vital-row .v { color: var(--ink); }
+  .vital-row .v.amber { color: var(--amber); }
+  .vital-bar {
+    height: 2px;
+    background: rgba(0,229,255,0.08);
+    position: relative;
+    overflow: hidden;
+  }
+  .vital-bar > span {
+    position: absolute;
+    top: 0; left: 0;
+    height: 100%;
+    background: var(--cyan);
+    box-shadow: 0 0 6px rgba(0,229,255,0.6);
+    width: 0%;
+    transition: width 0.6s ease;
+  }
+  .vital-bar.amber > span { background: var(--amber); box-shadow: 0 0 6px rgba(255,179,71,0.6); }
+
+  .activity-list {
+    list-style: none;
+    max-height: 200px;
+    overflow-y: auto;
+    font-family: var(--mono);
+    font-size: 10.5px;
+    letter-spacing: 0.08em;
+  }
+  .activity-list::-webkit-scrollbar { width: 4px; }
+  .activity-list::-webkit-scrollbar-thumb { background: var(--cyan-dim); }
+  .activity-list li {
+    padding: 7px 0;
+    border-bottom: 1px dashed rgba(0,229,255,0.1);
+    display: flex;
+    gap: 10px;
+    align-items: baseline;
+    color: var(--ink);
+  }
+  .activity-list li:last-child { border-bottom: none; }
+  .activity-list .glyph { color: var(--cyan); width: 14px; flex-shrink: 0; }
+  .activity-list .main { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .activity-list .amt { color: var(--amber); }
+  .activity-list .ago { color: var(--ink-faint); font-size: 9.5px; margin-left: auto; flex-shrink: 0; }
+  .activity-empty { padding: 14px 0; text-align: center; color: var(--ink-faint); font-family: var(--mono); font-size: 10px; letter-spacing: 0.2em; }
+
+  /* Center orb */
+  .hud-center {
+    position: absolute;
+    top: 50%; left: 50%;
+    transform: translate(-50%, -50%);
+    width: min(560px, 55vh);
+    height: min(560px, 55vh);
+    z-index: 3;
+    pointer-events: none;
+  }
+  #orb { position: absolute; inset: 0; width: 100%; height: 100%; }
+
+  .ring { position: absolute; border-radius: 50%; pointer-events: none; left: 50%; top: 50%; transform: translate(-50%, -50%); }
+  .ring-outer { width: 100%; height: 100%; border: 1px dashed rgba(0,229,255,0.18); }
+  .ring-mid   { width: 72%; height: 72%; border: 1px dashed rgba(0,229,255,0.22); }
+  .ring-inner { width: 44%; height: 44%; border: 1px dashed rgba(0,229,255,0.12); }
+
+  .amber-ring-wrap {
+    position: absolute;
+    width: 88%; height: 88%;
+    left: 6%; top: 6%;
+    animation: spin 50s linear infinite;
+  }
+  .dial-wrap {
+    position: absolute;
+    width: 108%; height: 108%;
+    left: -4%; top: -4%;
+    animation: spin 160s linear infinite;
+  }
+  @keyframes spin {
+    from { transform: rotate(0deg); }
+    to   { transform: rotate(360deg); }
+  }
+
+  .center-label {
+    position: absolute;
+    top: 50%; left: 50%;
+    transform: translate(-50%, 160%);
+    font-family: var(--mono);
+    font-size: 9px;
+    letter-spacing: 0.5em;
+    color: var(--cyan);
+    text-shadow: 0 0 8px rgba(0,229,255,0.5);
+    white-space: nowrap;
+    opacity: 0.6;
+  }
+
+  /* Right column */
+  .hud-right {
+    position: absolute;
+    top: 120px; right: 56px;
+    width: 280px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    z-index: 4;
+    max-height: calc(100vh - 220px);
+  }
+
+  .clock-panel { text-align: center; padding: 18px 16px; }
+  .clock-time {
+    font-family: var(--mono);
+    font-size: 32px;
+    color: var(--cyan);
+    letter-spacing: 0.1em;
+    text-shadow: 0 0 14px rgba(0,229,255,0.5);
+  }
+  .clock-date {
+    font-family: var(--mono);
+    font-size: 9.5px;
+    color: var(--ink-dim);
+    letter-spacing: 0.4em;
+    margin-top: 6px;
+    text-transform: uppercase;
+  }
+
+  .wave-panel {
+    padding: 12px 16px;
+    height: 96px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .wave-label {
+    font-family: var(--mono);
+    font-size: 9px;
+    color: var(--ink-dim);
+    letter-spacing: 0.35em;
+    text-align: center;
+  }
+  #wave { flex: 1; width: 100%; }
+
+  .agent-list { display: flex; flex-direction: column; gap: 7px; }
+  .agent-card {
+    padding: 8px 12px;
+    border: 1px solid rgba(0,229,255,0.1);
+    font-family: var(--mono);
+    font-size: 10.5px;
+    letter-spacing: 0.15em;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    color: var(--ink-faint);
+  }
+  .agent-card.live {
+    color: var(--cyan);
+    border-color: var(--cyan-dim);
+    background: rgba(0,229,255,0.03);
+  }
+  .agent-card .dot {
+    display: inline-block;
+    width: 6px; height: 6px;
+    margin-right: 10px;
+    border-radius: 50%;
+    background: currentColor;
+    box-shadow: 0 0 6px currentColor;
+  }
+  .agent-card.live .dot { animation: pulseDot 2s ease-in-out infinite; }
+  .agent-card .status { font-size: 9px; letter-spacing: 0.3em; opacity: 0.6; }
+
+  @keyframes pulseDot { 0%,100% { opacity: 1; } 50% { opacity: 0.35; } }
+
+  /* Bottom voice bar */
+  .hud-bottom {
+    position: absolute;
+    bottom: 48px; left: 50%;
+    transform: translateX(-50%);
+    width: min(720px, calc(100vw - 128px));
+    z-index: 6;
+  }
+  .voice-bar {
+    background: rgba(4,12,30,0.75);
+    backdrop-filter: blur(12px);
+    border: 1px solid var(--cyan-dim);
+    padding: 12px 20px;
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    position: relative;
+  }
+  .voice-bar::before {
+    content: '';
+    position: absolute;
+    top: -1px; left: 14px;
+    width: 32px; height: 1px;
+    background: var(--cyan);
+    box-shadow: 0 0 6px rgba(0,229,255,0.6);
+  }
+  .voice-btn {
+    background: transparent;
+    border: 1px solid var(--cyan);
+    color: var(--cyan);
+    font-family: var(--mono);
+    font-size: 12px;
+    letter-spacing: 0.35em;
+    padding: 10px 24px;
+    cursor: pointer;
+    text-shadow: 0 0 6px rgba(0,229,255,0.4);
+    transition: all 0.15s;
+    min-width: 140px;
+  }
+  .voice-btn:hover { background: var(--cyan-faint); }
+  .voice-btn.live {
+    border-color: var(--amber);
+    color: var(--amber);
+    text-shadow: 0 0 6px rgba(255,179,71,0.4);
+  }
+  .voice-btn.live:hover { background: rgba(255,179,71,0.08); }
+  .voice-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+  .voice-status {
+    font-family: var(--mono);
+    font-size: 10.5px;
+    letter-spacing: 0.3em;
+    color: var(--ink-dim);
+    flex: 1;
+  }
+  .voice-status .dot {
+    display: inline-block;
+    width: 7px; height: 7px;
+    border-radius: 50%;
+    background: var(--cyan);
+    box-shadow: 0 0 6px var(--cyan);
+    margin-right: 10px;
+    opacity: 0.3;
+  }
+  .voice-status.on .dot { opacity: 1; animation: pulseDot 1.6s ease-in-out infinite; }
+  .voice-status.amber .dot { background: var(--amber); box-shadow: 0 0 6px var(--amber); }
+
+  .transcript {
+    background: rgba(4,12,30,0.78);
+    backdrop-filter: blur(12px);
+    border: 1px solid var(--cyan-dim);
+    border-top: none;
+    max-height: 200px;
+    overflow-y: auto;
+    padding: 14px 20px;
+    font-family: var(--mono);
+    font-size: 12px;
+    display: none;
+  }
+  .transcript.open { display: block; }
+  .transcript::-webkit-scrollbar { width: 4px; }
+  .transcript::-webkit-scrollbar-thumb { background: var(--cyan-dim); }
+  .t-line { margin-bottom: 6px; line-height: 1.55; display: flex; gap: 10px; }
+  .t-line .who {
+    font-size: 9px;
+    letter-spacing: 0.3em;
+    flex-shrink: 0;
+    min-width: 54px;
+    padding-top: 2px;
+  }
+  .t-line.user .who { color: var(--amber); }
+  .t-line.agent .who { color: var(--cyan); }
+  .t-line .msg { color: var(--ink); flex: 1; }
+  .transcript-empty { color: var(--ink-faint); font-size: 10px; letter-spacing: 0.25em; text-align: center; padding: 8px 0; }
+
+  /* ─────────── LEGACY DASHBOARD (compact) ─────────── */
+  #dashboard {
+    display: none;
+    min-height: 100vh;
+    padding: 24px;
+    flex-direction: column;
+    gap: 20px;
+    max-width: 920px;
+    margin: 0 auto;
+  }
+  #dashboard.active { display: flex; }
+  body:has(#dashboard.active) { overflow: auto; }
+
+  .dash-header {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding-bottom: 16px;
-    border-bottom: 1px solid rgba(255,255,255,0.08);
+    padding-bottom: 14px;
+    border-bottom: 1px solid var(--cyan-faint);
+    flex-wrap: wrap;
+    gap: 12px;
   }
-
-  .header h1 {
-    font-size: 20px;
-    font-weight: 700;
-    letter-spacing: 0.15em;
-    text-transform: uppercase;
+  .dash-header h1 {
+    font-family: var(--mono);
+    font-size: 13px;
+    letter-spacing: 0.4em;
+    color: var(--cyan);
   }
-
-  .header .ts {
-    font-family: 'Share Tech Mono', monospace;
-    font-size: 12px;
-    color: #6b7280;
-  }
+  .dash-header .ts { font-family: var(--mono); font-size: 10px; color: var(--ink-dim); letter-spacing: 0.2em; }
+  .dash-header-actions { display: flex; gap: 8px; }
 
   .section-label {
-    font-size: 11px;
-    font-weight: 700;
-    letter-spacing: 0.2em;
-    text-transform: uppercase;
-    color: #6b7280;
-    margin-bottom: 12px;
-  }
-
-  /* ── KPI grid ── */
-  .kpi-grid {
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 12px;
-  }
-
-  .kpi {
-    background: #14181d;
-    border: 1px solid rgba(255,255,255,0.08);
-    border-radius: 8px;
-    padding: 20px 16px;
-  }
-
-  .kpi .label {
-    font-size: 11px;
-    font-weight: 600;
-    letter-spacing: 0.15em;
-    text-transform: uppercase;
-    color: #6b7280;
-    margin-bottom: 8px;
-  }
-
-  .kpi .value {
-    font-family: 'Share Tech Mono', monospace;
-    font-size: 26px;
-    color: #e8e6e1;
-  }
-
-  .kpi .sub {
-    font-size: 12px;
-    color: #6b7280;
-    margin-top: 4px;
-  }
-
-  /* ── Ad table ── */
-  .ad-table {
-    width: 100%;
-    border-collapse: collapse;
-    font-size: 13px;
-  }
-
-  .ad-table th {
+    font-family: var(--mono);
     font-size: 10px;
-    font-weight: 700;
-    letter-spacing: 0.15em;
-    text-transform: uppercase;
-    color: #6b7280;
+    letter-spacing: 0.3em;
+    color: var(--ink-dim);
+    margin-bottom: 10px;
+  }
+
+  .kpi-grid { display: grid; grid-template-columns: repeat(3,1fr); gap: 10px; }
+  .kpi {
+    background: var(--bg-panel);
+    border: 1px solid var(--cyan-faint);
+    padding: 16px 14px;
+    position: relative;
+  }
+  .kpi::before { content:''; position:absolute; top:-1px; left:10px; width:20px; height:1px; background: var(--cyan-dim); }
+  .kpi .label { font-family: var(--mono); font-size: 9px; letter-spacing: 0.25em; color: var(--ink-dim); margin-bottom: 6px; }
+  .kpi .value { font-family: var(--mono); font-size: 22px; color: var(--ink); }
+  .ad-summary { display: grid; grid-template-columns: repeat(4,1fr); gap: 10px; }
+  .ad-summary .kpi .value { font-size: 18px; }
+
+  .ad-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  .ad-table th {
+    font-family: var(--mono);
+    font-size: 9px;
+    letter-spacing: 0.25em;
+    color: var(--ink-dim);
     text-align: left;
-    padding: 8px 12px;
-    border-bottom: 1px solid rgba(255,255,255,0.08);
+    padding: 8px 10px;
+    border-bottom: 1px solid var(--cyan-faint);
   }
-
-  .ad-table td {
-    padding: 10px 12px;
-    border-bottom: 1px solid rgba(255,255,255,0.04);
-    color: #c8c5be;
-    font-family: 'Share Tech Mono', monospace;
-    font-size: 12px;
-  }
-
+  .ad-table td { padding: 10px; border-bottom: 1px solid rgba(0,229,255,0.05); color: var(--ink); font-family: var(--mono); font-size: 11px; }
   .ad-table tr:last-child td { border-bottom: none; }
-
-  .ad-table tr:hover td { background: rgba(255,255,255,0.02); }
-
+  .table-wrap { background: var(--bg-panel); border: 1px solid var(--cyan-faint); overflow: auto; }
   .roas-good { color: #2fae7a; }
-  .roas-warn { color: #f59e0b; }
-  .roas-bad  { color: #e0555f; }
+  .roas-warn { color: var(--amber); }
+  .roas-bad  { color: #ff6b7a; }
+  .ad-name-cell { font-family: var(--sans); max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .empty-row { padding: 24px; text-align: center; color: var(--ink-faint); font-family: var(--mono); font-size: 11px; letter-spacing: 0.2em; }
 
-  .ad-name { color: #e8e6e1; font-family: 'Rajdhani', sans-serif; font-size: 13px; font-weight: 500; max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-
-  /* ── Summary row under ads ── */
-  .ad-summary {
-    display: grid;
-    grid-template-columns: repeat(4, 1fr);
-    gap: 12px;
-    margin-top: 12px;
+  /* ─────────── RESPONSIVE ─────────── */
+  @media (max-width: 1100px) {
+    .hud-left, .hud-right {
+      position: static;
+      width: 100%;
+      max-height: none;
+    }
+    .hud-top {
+      position: static;
+      flex-direction: column;
+      gap: 12px;
+      padding: 20px 20px 0;
+    }
+    #hud.active {
+      display: flex;
+      flex-direction: column;
+      overflow-y: auto;
+      padding: 0 20px 24px;
+      gap: 16px;
+    }
+    body:has(#hud.active) { overflow: auto; }
+    .hud-center {
+      position: relative;
+      top: auto; left: auto;
+      transform: none;
+      margin: 20px auto;
+      width: min(360px, 82vw);
+      height: min(360px, 82vw);
+    }
+    .hud-bottom {
+      position: sticky;
+      bottom: 16px;
+      width: 100%;
+    }
+    .corner { display: none; }
   }
-
-  .ad-summary .kpi { padding: 14px 16px; }
-  .ad-summary .kpi .value { font-size: 20px; }
-
-  .table-wrap {
-    background: #14181d;
-    border: 1px solid rgba(255,255,255,0.08);
-    border-radius: 8px;
-    overflow: hidden;
-  }
-
-  .refresh-btn {
-    background: transparent;
-    color: #6b7280;
-    border: 1px solid rgba(255,255,255,0.12);
-    font-size: 12px;
-    padding: 6px 12px;
-  }
-
-  .refresh-btn:hover { color: #e8e6e1; border-color: rgba(255,255,255,0.3); opacity: 1; }
-
-  .empty { padding: 24px; text-align: center; color: #6b7280; font-size: 13px; }
-
   @media (max-width: 600px) {
-    .kpi-grid { grid-template-columns: repeat(2, 1fr); }
-    .ad-summary { grid-template-columns: repeat(2, 1fr); }
+    .kpi-grid { grid-template-columns: repeat(2,1fr); }
+    .ad-summary { grid-template-columns: repeat(2,1fr); }
     .ad-table th:nth-child(n+5), .ad-table td:nth-child(n+5) { display: none; }
+    .brand { font-size: 11px; letter-spacing: 0.35em; }
+    .clock-time { font-size: 26px; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .hud-grid, .amber-ring-wrap, .dial-wrap { animation: none !important; }
+    .agent-card.live .dot, .voice-status.on .dot { animation: none !important; opacity: 1; }
   }
 </style>
 </head>
 <body>
-<div class="wrap">
 
-  <!-- Auth -->
+  <!-- ══════════════ AUTH ══════════════ -->
   <div id="auth">
-    <div class="logo">1DE1 Clothing</div>
-    <div class="auth-box">
-      <h2>Mission Control</h2>
-      <input type="password" id="pc" placeholder="Passcode" autocomplete="current-password">
-      <button id="enter-btn" onclick="enter()">Enter</button>
-      <div class="err" id="auth-err"></div>
+    <div class="auth-wrap">
+      <div class="auth-logo">1DE1 // MISSION CONTROL</div>
+      <div class="auth-box">
+        <h2>// Authorize</h2>
+        <input type="password" id="pc" placeholder="Passcode" autocomplete="current-password">
+        <button class="auth-btn" id="enter-btn">Enter</button>
+        <div class="err" id="auth-err"></div>
+      </div>
     </div>
   </div>
 
-  <!-- Dashboard -->
+  <!-- ══════════════ FULL-SCREEN VOICE LINK HUD ══════════════ -->
+  <div id="hud">
+    <div class="hud-grid"></div>
+    <div class="hud-scan"></div>
+
+    <span class="corner tl"></span>
+    <span class="corner tr"></span>
+    <span class="corner bl"></span>
+    <span class="corner br"></span>
+
+    <div class="hud-top">
+      <div>
+        <div class="brand">1DE1 // VOICE LINK</div>
+        <div class="badges">
+          <span class="badge" id="b-online">ONLINE</span>
+          <span class="badge" id="b-standby">STANDBY</span>
+          <span class="badge amber" id="b-responding">RESPONDING</span>
+        </div>
+      </div>
+      <div class="hud-controls">
+        <button class="ctrl-btn" id="refresh-hud">[ REFRESH ]</button>
+        <button class="ctrl-btn" id="exit-hud">[ EXIT ]</button>
+        <button class="ctrl-btn" id="hud-logout">[ LOGOUT ]</button>
+      </div>
+    </div>
+
+    <aside class="hud-left">
+      <div class="panel">
+        <h3>// SYSTEM VITALS</h3>
+        <div class="vital">
+          <div class="vital-row"><label>API RESPONSE</label><span class="v" id="v-api">—</span></div>
+          <div class="vital-bar"><span id="b-api"></span></div>
+        </div>
+        <div class="vital">
+          <div class="vital-row"><label>SHOPIFY SYNC</label><span class="v" id="v-shop">—</span></div>
+          <div class="vital-bar"><span id="b-shop"></span></div>
+        </div>
+        <div class="vital">
+          <div class="vital-row"><label>META SYNC</label><span class="v" id="v-meta">—</span></div>
+          <div class="vital-bar"><span id="b-meta"></span></div>
+        </div>
+        <div class="vital">
+          <div class="vital-row"><label>AGENTS ONLINE</label><span class="v" id="v-agents">—</span></div>
+          <div class="vital-bar"><span id="b-agents"></span></div>
+        </div>
+        <div class="vital">
+          <div class="vital-row"><label>SALES vs GOAL</label><span class="v amber" id="v-goal">—</span></div>
+          <div class="vital-bar amber"><span id="b-goal"></span></div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <h3>// ACTIVITY LOG</h3>
+        <ul class="activity-list" id="activity">
+          <li class="activity-empty">— AWAITING SIGNAL —</li>
+        </ul>
+      </div>
+    </aside>
+
+    <div class="hud-center">
+      <svg class="dial-wrap" viewBox="0 0 400 400" fill="none" aria-hidden="true">
+        <g stroke="rgba(0,229,255,0.35)" stroke-width="1">
+          <line x1="200" y1="4" x2="200" y2="20"/>
+          <line x1="200" y1="380" x2="200" y2="396"/>
+          <line x1="4" y1="200" x2="20" y2="200"/>
+          <line x1="380" y1="200" x2="396" y2="200"/>
+        </g>
+        <g stroke="rgba(0,229,255,0.15)" stroke-width="1">
+          <line x1="200" y1="8" x2="200" y2="14" transform="rotate(30 200 200)"/>
+          <line x1="200" y1="8" x2="200" y2="14" transform="rotate(60 200 200)"/>
+          <line x1="200" y1="8" x2="200" y2="14" transform="rotate(120 200 200)"/>
+          <line x1="200" y1="8" x2="200" y2="14" transform="rotate(150 200 200)"/>
+          <line x1="200" y1="8" x2="200" y2="14" transform="rotate(210 200 200)"/>
+          <line x1="200" y1="8" x2="200" y2="14" transform="rotate(240 200 200)"/>
+          <line x1="200" y1="8" x2="200" y2="14" transform="rotate(300 200 200)"/>
+          <line x1="200" y1="8" x2="200" y2="14" transform="rotate(330 200 200)"/>
+        </g>
+      </svg>
+
+      <div class="ring ring-outer"></div>
+      <div class="ring ring-mid"></div>
+      <div class="ring ring-inner"></div>
+
+      <svg class="amber-ring-wrap" viewBox="0 0 400 400" fill="none" aria-hidden="true">
+        <circle cx="200" cy="200" r="190"
+                stroke="#ffb347" stroke-width="1.2"
+                stroke-dasharray="340 60 180 80 240 55"
+                stroke-linecap="round"
+                opacity="0.65"
+                style="filter: drop-shadow(0 0 5px rgba(255,179,71,0.5));"/>
+      </svg>
+
+      <canvas id="orb"></canvas>
+      <div class="center-label">// CORE LINK</div>
+    </div>
+
+    <aside class="hud-right">
+      <div class="panel clock-panel">
+        <div class="clock-time" id="clock-time">--:--:--</div>
+        <div class="clock-date" id="clock-date">—</div>
+      </div>
+
+      <div class="panel wave-panel">
+        <canvas id="wave"></canvas>
+        <div class="wave-label" id="wave-label">// AUDIO IDLE</div>
+      </div>
+
+      <div class="panel">
+        <h3>// AGENTS</h3>
+        <div class="agent-list" id="agent-list"></div>
+      </div>
+    </aside>
+
+    <div class="hud-bottom">
+      <div class="voice-bar">
+        <button class="voice-btn" id="voice-btn">START</button>
+        <div class="voice-status" id="voice-status"><span class="dot"></span>IDLE</div>
+      </div>
+      <div class="transcript" id="transcript">
+        <div class="transcript-empty">— AWAITING SPEECH —</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ══════════════ COMPACT DASHBOARD (mobile / toggle) ══════════════ -->
   <div id="dashboard">
-    <div class="header">
-      <h1>Mission Control</h1>
-      <div style="display:flex;align-items:center;gap:12px;">
-        <span class="ts" id="ts"></span>
-        <button class="refresh-btn" onclick="load()">Refresh</button>
+    <div class="dash-header">
+      <h1>// MISSION CONTROL</h1>
+      <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+        <span class="ts" id="dash-ts"></span>
+        <div class="dash-header-actions">
+          <button class="ctrl-btn" id="refresh-dash">REFRESH</button>
+          <button class="ctrl-btn" id="goto-hud">VOICE LINK</button>
+          <button class="ctrl-btn" id="dash-logout" style="border-color:rgba(255,107,122,0.35);color:#ff6b7a;">LOGOUT</button>
+        </div>
       </div>
     </div>
 
-    <!-- Sales -->
     <div>
-      <div class="section-label">Sales — Today</div>
+      <div class="section-label">// SALES — TODAY</div>
       <div class="kpi-grid">
-        <div class="kpi">
-          <div class="label">Revenue</div>
-          <div class="value" id="s-rev">—</div>
-        </div>
-        <div class="kpi">
-          <div class="label">Orders</div>
-          <div class="value" id="s-ord">—</div>
-        </div>
-        <div class="kpi">
-          <div class="label">AOV</div>
-          <div class="value" id="s-aov">—</div>
-          <div class="sub">avg order value</div>
-        </div>
+        <div class="kpi"><div class="label">REVENUE</div><div class="value" id="s-rev">—</div></div>
+        <div class="kpi"><div class="label">ORDERS</div><div class="value" id="s-ord">—</div></div>
+        <div class="kpi"><div class="label">AOV</div><div class="value" id="s-aov">—</div></div>
       </div>
     </div>
 
-    <!-- Ad summary -->
     <div>
-      <div class="section-label">Ads — Today (Account Total)</div>
+      <div class="section-label">// ADS — TODAY</div>
       <div class="ad-summary">
-        <div class="kpi">
-          <div class="label">Spend</div>
-          <div class="value" id="a-spend">—</div>
-        </div>
-        <div class="kpi">
-          <div class="label">Purchases</div>
-          <div class="value" id="a-pur">—</div>
-        </div>
-        <div class="kpi">
-          <div class="label">Revenue</div>
-          <div class="value" id="a-rev">—</div>
-        </div>
-        <div class="kpi">
-          <div class="label">ROAS</div>
-          <div class="value" id="a-roas">—</div>
-        </div>
+        <div class="kpi"><div class="label">SPEND</div><div class="value" id="a-spend">—</div></div>
+        <div class="kpi"><div class="label">PURCHASES</div><div class="value" id="a-pur">—</div></div>
+        <div class="kpi"><div class="label">REVENUE</div><div class="value" id="a-rev">—</div></div>
+        <div class="kpi"><div class="label">ROAS</div><div class="value" id="a-roas">—</div></div>
       </div>
     </div>
 
-    <!-- Per-ad table -->
     <div>
-      <div class="section-label">Per Ad</div>
+      <div class="section-label">// PER AD</div>
       <div class="table-wrap">
         <table class="ad-table">
           <thead>
-            <tr>
-              <th>Ad</th>
-              <th>Spend</th>
-              <th>Clicks</th>
-              <th>CTR</th>
-              <th>Purchases</th>
-              <th>ROAS</th>
-            </tr>
+            <tr><th>Ad</th><th>Spend</th><th>Clicks</th><th>CTR</th><th>Purchases</th><th>ROAS</th></tr>
           </thead>
           <tbody id="ad-rows">
-            <tr><td colspan="6" class="empty">Loading…</td></tr>
+            <tr><td colspan="6" class="empty-row">Loading…</td></tr>
           </tbody>
         </table>
       </div>
     </div>
-
-    <div style="text-align:right;">
-      <button class="refresh-btn" onclick="logout()" style="color:#e0555f;border-color:rgba(224,85,95,0.3);">Log out</button>
-    </div>
   </div>
 
-</div>
+<script type="module">
+  // ═════════════════════════ STATE ═════════════════════════
+  let passcode = '';
+  let hudPollTimer = null;
+  let lastData = null;
+  let voiceConversation = null;
+  let voiceState = 'idle'; // idle | connecting | listening | speaking | error
+  let orbEnergy = 0; // 0..1
+  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-<script>
-  let _passcode = '';
+  // ═════════════════════════ AUTH ═════════════════════════
+  const el = id => document.getElementById(id);
 
-  document.getElementById('pc').addEventListener('keydown', e => {
-    if (e.key === 'Enter') enter();
-  });
+  el('pc').addEventListener('keydown', e => { if (e.key === 'Enter') tryEnter(); });
+  el('enter-btn').addEventListener('click', tryEnter);
 
-  async function enter() {
-    const pc = document.getElementById('pc').value.trim();
+  async function tryEnter() {
+    const pc = el('pc').value.trim();
     if (!pc) return;
-    document.getElementById('enter-btn').disabled = true;
-    document.getElementById('auth-err').textContent = '';
-
-    const ok = await fetchData(pc);
+    el('enter-btn').disabled = true;
+    el('auth-err').textContent = '';
+    const ok = await loadHudData(pc);
     if (ok) {
-      _passcode = pc;
-      document.getElementById('auth').style.display = 'none';
-      document.getElementById('dashboard').style.display = 'flex';
+      passcode = pc;
+      el('auth').style.display = 'none';
+      if (window.innerWidth >= 1100) enterHud();
+      else enterDashboard();
+      startClock();
+      startAutoRefresh();
+      renderAll();
     } else {
-      document.getElementById('auth-err').textContent = 'Wrong passcode.';
+      el('auth-err').textContent = '> AUTH REJECTED';
     }
-    document.getElementById('enter-btn').disabled = false;
+    el('enter-btn').disabled = false;
   }
 
-  async function load() {
-    await fetchData(_passcode);
+  function logout() {
+    stopVoice();
+    stopAutoRefresh();
+    passcode = '';
+    lastData = null;
+    el('hud').classList.remove('active');
+    el('dashboard').classList.remove('active');
+    el('auth').style.display = 'flex';
+    el('pc').value = '';
   }
 
-  async function fetchData(pc) {
+  el('exit-hud').addEventListener('click', enterDashboard);
+  el('goto-hud').addEventListener('click', enterHud);
+  el('hud-logout').addEventListener('click', logout);
+  el('dash-logout').addEventListener('click', logout);
+  el('refresh-hud').addEventListener('click', () => refresh());
+  el('refresh-dash').addEventListener('click', () => refresh());
+
+  function enterHud() {
+    el('dashboard').classList.remove('active');
+    el('hud').classList.add('active');
+    requestAnimationFrame(sizeOrbCanvas);
+  }
+  function enterDashboard() {
+    el('hud').classList.remove('active');
+    el('dashboard').classList.add('active');
+  }
+
+  // ═════════════════════════ DATA ═════════════════════════
+  async function loadHudData(pc) {
+    const t0 = performance.now();
     try {
-      const r = await fetch('/api/cron/daily?action=data', {
+      const r = await fetch('/api/cron/daily?action=hud-data', {
         headers: { Authorization: 'Bearer ' + pc },
       });
       if (r.status === 401) return false;
-      if (!r.ok) throw new Error('Server error ' + r.status);
-
+      if (!r.ok) throw new Error('server ' + r.status);
       const d = await r.json();
-      render(d);
+      d._apiMs = Math.round(performance.now() - t0);
+      d._fetchedAt = Date.now();
+      lastData = d;
       return true;
     } catch (e) {
-      console.error(e);
+      console.error('[hud-data]', e);
       return false;
     }
   }
 
-  function fmt(n) {
+  async function refresh() {
+    if (!passcode) return;
+    await loadHudData(passcode);
+    renderAll();
+  }
+
+  function startAutoRefresh() {
+    stopAutoRefresh();
+    hudPollTimer = setInterval(refresh, 60_000);
+  }
+  function stopAutoRefresh() {
+    if (hudPollTimer) clearInterval(hudPollTimer);
+    hudPollTimer = null;
+  }
+
+  // ═════════════════════════ RENDER ═════════════════════════
+  function fmtUsd(n) {
     if (n == null) return '—';
     return '$' + Number(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   }
-
   function roasClass(r) {
     if (r >= 2) return 'roas-good';
     if (r >= 1) return 'roas-warn';
     return 'roas-bad';
   }
+  function esc(s) {
+    return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  }
+  function timeAgo(ms) {
+    const s = Math.floor((Date.now() - ms) / 1000);
+    if (s < 10) return 'now';
+    if (s < 60) return s + 's ago';
+    const m = Math.floor(s / 60);
+    if (m < 60) return m + 'm ago';
+    const h = Math.floor(m / 60);
+    if (h < 24) return h + 'h ago';
+    const d = Math.floor(h / 24);
+    return d + 'd ago';
+  }
+  function setBar(barId, pct) {
+    const node = el(barId);
+    if (node) node.style.width = Math.max(0, Math.min(100, pct)) + '%';
+  }
 
-  function render(d) {
+  function renderAll() {
+    if (!lastData) return;
+    renderVitals();
+    renderActivity();
+    renderAgents();
+    renderDashboard();
+  }
+
+  function renderVitals() {
+    const d = lastData;
+    const api = d._apiMs ?? 0;
+    const shop = d.timings?.shopifyMs ?? null;
+    const meta = d.timings?.metaMs ?? null;
+
+    el('v-api').textContent = api + 'ms';
+    setBar('b-api', 100 - Math.min(api / 10, 100));
+
+    if (shop != null) {
+      el('v-shop').textContent = shop + 'ms';
+      setBar('b-shop', 100 - Math.min(shop / 15, 100));
+    } else {
+      el('v-shop').textContent = '— ERR';
+      setBar('b-shop', 0);
+    }
+
+    if (meta != null) {
+      el('v-meta').textContent = meta + 'ms';
+      setBar('b-meta', 100 - Math.min(meta / 15, 100));
+    } else {
+      el('v-meta').textContent = '— ERR';
+      setBar('b-meta', 0);
+    }
+
+    const agents = d.agents || {};
+    const live = Object.values(agents).filter(Boolean).length;
+    const total = Object.keys(agents).length || 1;
+    el('v-agents').textContent = live + ' / ' + total;
+    setBar('b-agents', (live / total) * 100);
+
+    const rev = d.sales?.revenue ?? 0;
+    const goal = d.salesGoal ?? 0;
+    if (goal > 0) {
+      const pct = Math.min((rev / goal) * 100, 100);
+      el('v-goal').textContent = fmtUsd(rev) + ' / ' + fmtUsd(goal) + '  (' + pct.toFixed(0) + '%)';
+      setBar('b-goal', pct);
+    } else {
+      el('v-goal').textContent = fmtUsd(rev) + ' (no goal set)';
+      setBar('b-goal', 0);
+    }
+  }
+
+  function renderActivity() {
+    const d = lastData;
+    const list = el('activity');
+    const orders = d.recentOrders || [];
+    if (orders.length === 0) {
+      list.innerHTML = '<li class="activity-empty">— NO RECENT EVENTS —</li>';
+      return;
+    }
+    list.innerHTML = orders.slice(0, 8).map(o => {
+      const t = new Date(o.date).getTime();
+      return '<li>' +
+        '<span class="glyph">▸</span>' +
+        '<span class="main">ORDER ' + esc(o.id) + '</span>' +
+        '<span class="amt">' + fmtUsd(o.total) + '</span>' +
+        '<span class="ago">' + timeAgo(t) + '</span>' +
+        '</li>';
+    }).join('');
+  }
+
+  function renderAgents() {
+    const d = lastData;
+    const a = d.agents || {};
+    const defs = [
+      { key: 'jarvis', name: 'JARVIS',       status: 'VOICE' },
+      { key: 'ads',    name: 'ADS ANALYST',  status: 'CRON'  },
+      { key: '_trend',   name: 'TREND SCOUT',  status: 'OFFLINE' },
+      { key: '_design',  name: 'DESIGN TEAM',  status: 'OFFLINE' },
+      { key: '_content', name: 'CONTENT TEAM', status: 'OFFLINE' },
+    ];
+    const list = el('agent-list');
+    list.innerHTML = defs.map(def => {
+      const live = !!a[def.key];
+      return '<div class="agent-card ' + (live ? 'live' : '') + '">' +
+        '<span><span class="dot"></span>' + def.name + '</span>' +
+        '<span class="status">' + (live ? def.status : 'OFFLINE') + '</span>' +
+      '</div>';
+    }).join('');
+  }
+
+  function renderDashboard() {
+    const d = lastData;
     const { sales, adSummary, ads } = d;
 
-    document.getElementById('ts').textContent = 'Updated ' + new Date().toLocaleTimeString();
-
-    // Sales
-    document.getElementById('s-rev').textContent = fmt(sales?.revenue);
-    document.getElementById('s-ord').textContent = sales?.orders ?? '—';
-    document.getElementById('s-aov').textContent = fmt(sales?.aov);
-
-    // Ad summary
-    document.getElementById('a-spend').textContent = fmt(adSummary?.totalSpend);
-    document.getElementById('a-pur').textContent = adSummary?.totalPurchases ?? '—';
-    document.getElementById('a-rev').textContent = fmt(adSummary?.totalRevenue);
-    const roasEl = document.getElementById('a-roas');
+    el('dash-ts').textContent = '// ' + new Date(d._fetchedAt).toLocaleTimeString();
+    el('s-rev').textContent = fmtUsd(sales?.revenue);
+    el('s-ord').textContent = sales?.orders ?? '—';
+    el('s-aov').textContent = fmtUsd(sales?.aov);
+    el('a-spend').textContent = fmtUsd(adSummary?.totalSpend);
+    el('a-pur').textContent = adSummary?.totalPurchases ?? '—';
+    el('a-rev').textContent = fmtUsd(adSummary?.totalRevenue);
+    const roasEl = el('a-roas');
     const roas = adSummary?.roas ?? 0;
     roasEl.textContent = roas + 'x';
     roasEl.className = 'value ' + roasClass(roas);
 
-    // Per-ad rows
-    const tbody = document.getElementById('ad-rows');
+    const tbody = el('ad-rows');
     if (!ads || ads.length === 0) {
-      tbody.innerHTML = '<tr><td colspan="6" class="empty">No ad data for today.</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="6" class="empty-row">No ad data.</td></tr>';
       return;
     }
-
-    tbody.innerHTML = ads
-      .sort((a, b) => b.spend - a.spend)
-      .map(ad => `
-        <tr>
-          <td class="ad-name" title="${esc(ad.ad_name)}">${esc(ad.ad_name) || '—'}</td>
-          <td>${fmt(ad.spend)}</td>
-          <td>${ad.clicks.toLocaleString()}</td>
-          <td>${ad.ctr}</td>
-          <td>${ad.purchases}</td>
-          <td class="${roasClass(ad.roas)}">${ad.roas}x</td>
-        </tr>`)
-      .join('');
+    tbody.innerHTML = [...ads].sort((a, b) => b.spend - a.spend).map(ad => (
+      '<tr>' +
+        '<td class="ad-name-cell" title="' + esc(ad.ad_name) + '">' + (esc(ad.ad_name) || '—') + '</td>' +
+        '<td>' + fmtUsd(ad.spend) + '</td>' +
+        '<td>' + ad.clicks.toLocaleString() + '</td>' +
+        '<td>' + ad.ctr + '</td>' +
+        '<td>' + ad.purchases + '</td>' +
+        '<td class="' + roasClass(ad.roas) + '">' + ad.roas + 'x</td>' +
+      '</tr>'
+    )).join('');
   }
 
-  function esc(s) {
-    return String(s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  // ═════════════════════════ CLOCK ═════════════════════════
+  function startClock() {
+    tickClock();
+    setInterval(tickClock, 1000);
+  }
+  function tickClock() {
+    const now = new Date();
+    const h = String(now.getHours()).padStart(2, '0');
+    const m = String(now.getMinutes()).padStart(2, '0');
+    const s = String(now.getSeconds()).padStart(2, '0');
+    el('clock-time').textContent = `${h}:${m}:${s}`;
+    const d = now.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: '2-digit', year: 'numeric' });
+    el('clock-date').textContent = d.toUpperCase().replace(/,/g, ' ·');
   }
 
-  function logout() {
-    _passcode = '';
-    document.getElementById('dashboard').style.display = 'none';
-    document.getElementById('auth').style.display = 'flex';
-    document.getElementById('pc').value = '';
+  // ═════════════════════════ ORB (canvas) ═════════════════════════
+  const orbCanvas = el('orb');
+  const orbCtx = orbCanvas.getContext('2d');
+  let orbW = 0, orbH = 0, orbDpr = 1;
+  const particles = [];
+  const PARTICLE_COUNT = 160;
+
+  function sizeOrbCanvas() {
+    const rect = orbCanvas.getBoundingClientRect();
+    orbDpr = window.devicePixelRatio || 1;
+    orbW = rect.width; orbH = rect.height;
+    orbCanvas.width = orbW * orbDpr;
+    orbCanvas.height = orbH * orbDpr;
+    orbCtx.setTransform(orbDpr, 0, 0, orbDpr, 0, 0);
+    if (particles.length === 0) initParticles();
   }
+
+  function initParticles() {
+    for (let i = 0; i < PARTICLE_COUNT; i++) {
+      const angle = Math.random() * Math.PI * 2;
+      const dist = Math.random() * 0.45 + 0.05;
+      particles.push({
+        angle,
+        dist,
+        speed: (Math.random() - 0.5) * 0.004,
+        size: Math.random() * 1.8 + 0.4,
+        cyan: Math.random() < 0.45,
+        life: Math.random(),
+      });
+    }
+  }
+
+  function drawOrb() {
+    if (!orbW) { requestAnimationFrame(drawOrb); return; }
+    orbCtx.clearRect(0, 0, orbW, orbH);
+    const cx = orbW / 2, cy = orbH / 2;
+    const maxR = Math.min(orbW, orbH) / 2;
+
+    // bright core
+    const coreGrad = orbCtx.createRadialGradient(cx, cy, 0, cx, cy, maxR * 0.3);
+    coreGrad.addColorStop(0, `rgba(255,255,255,${0.9 - orbEnergy * 0.2})`);
+    coreGrad.addColorStop(0.3, `rgba(180,235,255,${0.55 + orbEnergy * 0.3})`);
+    coreGrad.addColorStop(0.7, 'rgba(0,160,220,0.1)');
+    coreGrad.addColorStop(1, 'rgba(0,100,180,0)');
+    orbCtx.fillStyle = coreGrad;
+    orbCtx.beginPath();
+    orbCtx.arc(cx, cy, maxR * (0.32 + orbEnergy * 0.08), 0, Math.PI * 2);
+    orbCtx.fill();
+
+    // outer glow
+    const glowGrad = orbCtx.createRadialGradient(cx, cy, maxR * 0.3, cx, cy, maxR);
+    glowGrad.addColorStop(0, `rgba(0,200,255,${0.14 + orbEnergy * 0.2})`);
+    glowGrad.addColorStop(0.6, 'rgba(0,120,200,0.03)');
+    glowGrad.addColorStop(1, 'rgba(0,0,0,0)');
+    orbCtx.fillStyle = glowGrad;
+    orbCtx.beginPath();
+    orbCtx.arc(cx, cy, maxR, 0, Math.PI * 2);
+    orbCtx.fill();
+
+    // particles
+    const pulse = reduceMotion ? 0 : (Math.sin(Date.now() / 1400) * 0.5 + 0.5) * 0.08;
+    for (const p of particles) {
+      p.angle += p.speed * (1 + orbEnergy * 3);
+      const r = maxR * (p.dist + pulse + orbEnergy * 0.15);
+      const px = cx + Math.cos(p.angle) * r;
+      const py = cy + Math.sin(p.angle) * r;
+      const alpha = 0.4 + Math.sin(p.life + Date.now() / 1000) * 0.3 + orbEnergy * 0.3;
+      orbCtx.fillStyle = p.cyan
+        ? `rgba(0,229,255,${alpha})`
+        : `rgba(220,240,255,${alpha})`;
+      orbCtx.beginPath();
+      orbCtx.arc(px, py, p.size + orbEnergy * 0.8, 0, Math.PI * 2);
+      orbCtx.fill();
+    }
+
+    // energy decay
+    orbEnergy *= 0.92;
+
+    requestAnimationFrame(drawOrb);
+  }
+
+  requestAnimationFrame(drawOrb);
+  window.addEventListener('resize', sizeOrbCanvas);
+
+  // ═════════════════════════ WAVEFORM ═════════════════════════
+  const waveCanvas = el('wave');
+  const waveCtx = waveCanvas.getContext('2d');
+  let waveW = 0, waveH = 0;
+
+  function sizeWave() {
+    const rect = waveCanvas.getBoundingClientRect();
+    const dpr = window.devicePixelRatio || 1;
+    waveW = rect.width; waveH = rect.height;
+    waveCanvas.width = waveW * dpr;
+    waveCanvas.height = waveH * dpr;
+    waveCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  window.addEventListener('resize', sizeWave);
+  requestAnimationFrame(sizeWave);
+
+  function drawWave(freqArr) {
+    if (!waveW) return;
+    waveCtx.clearRect(0, 0, waveW, waveH);
+    const bars = 48;
+    const barW = waveW / bars;
+    const step = Math.max(1, Math.floor((freqArr?.length || 0) / bars));
+    waveCtx.fillStyle = voiceState === 'speaking' ? '#ffb347' : '#00e5ff';
+    waveCtx.shadowColor = waveCtx.fillStyle;
+    waveCtx.shadowBlur = 6;
+    for (let i = 0; i < bars; i++) {
+      const v = freqArr ? (freqArr[i * step] || 0) / 255 : 0.04;
+      const h = Math.max(1, v * waveH);
+      const y = (waveH - h) / 2;
+      waveCtx.fillRect(i * barW + 1, y, barW - 2, h);
+    }
+    waveCtx.shadowBlur = 0;
+  }
+  function tickWave() {
+    if (voiceConversation && voiceConversation.getOutputByteFrequencyData) {
+      try {
+        const data = voiceConversation.getOutputByteFrequencyData();
+        drawWave(data);
+      } catch { drawWave(null); }
+    } else {
+      drawWave(null);
+    }
+    requestAnimationFrame(tickWave);
+  }
+  requestAnimationFrame(tickWave);
+
+  // ═════════════════════════ VOICE ═════════════════════════
+  el('voice-btn').addEventListener('click', () => {
+    if (voiceState === 'idle' || voiceState === 'error') startVoice();
+    else stopVoice();
+  });
+
+  function setVoiceState(next) {
+    voiceState = next;
+    const btn = el('voice-btn');
+    const stat = el('voice-status');
+    el('b-online').classList.remove('on');
+    el('b-standby').classList.remove('on');
+    el('b-responding').classList.remove('on');
+    stat.classList.remove('on', 'amber');
+    btn.classList.remove('live');
+
+    if (next === 'idle') {
+      btn.textContent = 'START';
+      stat.innerHTML = '<span class="dot"></span>IDLE';
+      el('wave-label').textContent = '// AUDIO IDLE';
+    } else if (next === 'connecting') {
+      btn.textContent = 'CONNECTING';
+      btn.classList.add('live');
+      stat.innerHTML = '<span class="dot"></span>LINKING…';
+      stat.classList.add('on');
+      el('wave-label').textContent = '// HANDSHAKE';
+    } else if (next === 'listening') {
+      btn.textContent = 'STOP';
+      btn.classList.add('live');
+      stat.innerHTML = '<span class="dot"></span>LISTENING';
+      stat.classList.add('on');
+      el('b-online').classList.add('on');
+      el('b-standby').classList.add('on');
+      el('wave-label').textContent = '// LISTENING';
+    } else if (next === 'speaking') {
+      btn.textContent = 'STOP';
+      btn.classList.add('live');
+      stat.innerHTML = '<span class="dot"></span>JARVIS RESPONDING';
+      stat.classList.add('on', 'amber');
+      el('b-online').classList.add('on');
+      el('b-responding').classList.add('on');
+      el('wave-label').textContent = '// VOICE OUT';
+    } else if (next === 'error') {
+      btn.textContent = 'START';
+      stat.innerHTML = '<span class="dot"></span>ERROR';
+      el('wave-label').textContent = '// LINK LOST';
+    }
+  }
+
+  function appendTranscript(who, text) {
+    const t = el('transcript');
+    t.classList.add('open');
+    const empty = t.querySelector('.transcript-empty');
+    if (empty) empty.remove();
+    const line = document.createElement('div');
+    line.className = 't-line ' + who;
+    line.innerHTML = '<div class="who">' + (who === 'user' ? '// YOU' : '// JARVIS') + '</div>' +
+                     '<div class="msg">' + esc(text) + '</div>';
+    t.appendChild(line);
+    t.scrollTop = t.scrollHeight;
+  }
+
+  async function startVoice() {
+    if (voiceConversation) return;
+    setVoiceState('connecting');
+    try {
+      // 1. Get signed URL from our backend (keeps ELEVENLABS_API_KEY server-side)
+      const r = await fetch('/api/cron/daily?action=voice-token', {
+        headers: { Authorization: 'Bearer ' + passcode },
+      });
+      if (!r.ok) throw new Error('voice-token ' + r.status);
+      const { signedUrl } = await r.json();
+
+      // 2. Ask for mic
+      await navigator.mediaDevices.getUserMedia({ audio: true });
+
+      // 3. Load ElevenLabs client from CDN
+      const { Conversation } = await import('https://esm.sh/@elevenlabs/client@0.4.0');
+
+      voiceConversation = await Conversation.startSession({
+        signedUrl,
+        onConnect: () => setVoiceState('listening'),
+        onDisconnect: () => {
+          voiceConversation = null;
+          setVoiceState('idle');
+        },
+        onMessage: (m) => {
+          if (!m?.message) return;
+          if (m.source === 'user') appendTranscript('user', m.message);
+          else if (m.source === 'ai') appendTranscript('agent', m.message);
+        },
+        onError: (e) => {
+          console.error('[voice]', e);
+          setVoiceState('error');
+          voiceConversation = null;
+        },
+        onModeChange: ({ mode }) => {
+          if (mode === 'speaking') setVoiceState('speaking');
+          else if (mode === 'listening') setVoiceState('listening');
+        },
+      });
+
+      // Pulse orb while agent speaks (driven by output freq data)
+      const pulseLoop = () => {
+        if (!voiceConversation) return;
+        try {
+          const v = voiceConversation.getOutputVolume?.();
+          if (typeof v === 'number') orbEnergy = Math.max(orbEnergy, v);
+        } catch {}
+        requestAnimationFrame(pulseLoop);
+      };
+      pulseLoop();
+    } catch (err) {
+      console.error('[voice] start failed', err);
+      setVoiceState('error');
+      voiceConversation = null;
+    }
+  }
+
+  async function stopVoice() {
+    if (!voiceConversation) return;
+    try { await voiceConversation.endSession(); } catch {}
+    voiceConversation = null;
+    setVoiceState('idle');
+  }
+
+  // Init
+  sizeOrbCanvas();
+  setVoiceState('idle');
 </script>
 </body>
 </html>

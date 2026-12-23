@@ -1,6 +1,6 @@
 export const config = { maxDuration: 60 };
 
-import { getSalesSummary, getTopProducts, registerOrdersWebhook } from '../../lib/shopify.js';
+import { getSalesSummary, getTopProducts, getRecentOrders, registerOrdersWebhook } from '../../lib/shopify.js';
 import { getAdInsights, summarizeAdInsights, pickGiveawayWinner } from '../../lib/meta.js';
 
 const SID = () => process.env.TWILIO_ACCOUNT_SID;
@@ -115,6 +115,77 @@ async function handleData(req, res) {
   }
 }
 
+// ── HUD data (everything the Voice Link HUD needs in one call) ────────────────
+
+async function handleHudData(req, res) {
+  if (!checkPasscode(req)) return res.status(401).json({ error: 'unauthorized' });
+
+  const shopifyStart = Date.now();
+  const metaStart = Date.now();
+
+  const [salesR, adsR, ordersR] = await Promise.allSettled([
+    getSalesSummary('today'),
+    getAdInsights('today'),
+    getRecentOrders(),
+  ]);
+
+  const sales = salesR.status === 'fulfilled' ? salesR.value : null;
+  const ads = adsR.status === 'fulfilled' ? adsR.value : [];
+  const recentOrders = ordersR.status === 'fulfilled' ? ordersR.value : [];
+  const adSummary = summarizeAdInsights(ads);
+
+  const salesGoal = parseFloat(process.env.DAILY_SALES_GOAL || '0') || 0;
+
+  const agents = {
+    jarvis: !!(process.env.ELEVENLABS_AGENT_ID && elevenKey()),
+    ads: true,
+  };
+
+  return res.status(200).json({
+    sales,
+    adSummary,
+    ads,
+    recentOrders,
+    salesGoal,
+    agents,
+    timings: {
+      shopifyMs: salesR.status === 'fulfilled' ? Date.now() - shopifyStart : null,
+      metaMs: adsR.status === 'fulfilled' ? Date.now() - metaStart : null,
+    },
+    errors: {
+      shopify: salesR.status === 'rejected' ? salesR.reason?.message : null,
+      meta: adsR.status === 'rejected' ? adsR.reason?.message : null,
+    },
+    syncedAt: Date.now(),
+  });
+}
+
+// ── ElevenLabs signed URL for browser voice SDK ───────────────────────────────
+
+async function handleVoiceToken(req, res) {
+  if (!checkPasscode(req)) return res.status(401).json({ error: 'unauthorized' });
+
+  const agentId = process.env.ELEVENLABS_AGENT_ID || '';
+  const apiKey = elevenKey();
+  if (!agentId || !apiKey) return res.status(503).json({ error: 'voice-not-configured' });
+
+  try {
+    const r = await fetch(
+      `https://api.elevenlabs.io/v1/convai/conversation/get_signed_url?agent_id=${encodeURIComponent(agentId)}`,
+      { headers: { 'xi-api-key': apiKey } }
+    );
+    if (!r.ok) {
+      const err = await r.json().catch(() => ({}));
+      return res.status(502).json({ error: `elevenlabs ${r.status}`, detail: err });
+    }
+    const data = await r.json();
+    return res.status(200).json({ signedUrl: data.signed_url, agentId });
+  } catch (err) {
+    console.error('[cron/daily] voice-token error:', err.message);
+    return res.status(500).json({ error: err.message });
+  }
+}
+
 // ── ElevenLabs agent snapshot ─────────────────────────────────────────────────
 
 function normalizePhone(raw) {
@@ -222,6 +293,8 @@ export default async function handler(req, res) {
   const { action } = req.query;
 
   if (action === 'data') return handleData(req, res);
+  if (action === 'hud-data') return handleHudData(req, res);
+  if (action === 'voice-token') return handleVoiceToken(req, res);
   if (action === 'agent-snapshot') return handleAgentSnapshot(req, res);
   if (action === 'register-webhook') return handleRegisterWebhook(req, res);
   if (action === 'giveaway-pick') return handleGiveawayPick(req, res);
