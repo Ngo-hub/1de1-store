@@ -1,0 +1,11 @@
+# Local CLI-only scripts that live under /api but have no HTTP handler
+# (they have #!/usr/bin/env node shebangs). Excluding them from deploy
+# so Vercel does not count them against the 12-function Hobby limit.
+api/gen-omega-bare-legs.js
+api/pregen.js
+
+# Local-only assets and docs
+node_modules
+rack-concept.html
+ref.mp4
+viewref.html

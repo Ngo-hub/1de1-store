@@ -2,6 +2,14 @@ export const config = { maxDuration: 60 };
 
 import { getSalesSummary, getTopProducts, getRecentOrders, registerOrdersWebhook } from '../../lib/shopify.js';
 import { getAdInsights, summarizeAdInsights, pickGiveawayWinner } from '../../lib/meta.js';
+import {
+  runResearch,
+  createPiece,
+  sendForApproval,
+  postApprovedPiece,
+  checkMetaScopes,
+  getPiece,
+} from '../../lib/marketing.js';
 
 const SID = () => process.env.TWILIO_ACCOUNT_SID;
 const AUTH = () => process.env.TWILIO_AUTH_TOKEN;
@@ -145,6 +153,7 @@ async function handleHudData(req, res) {
   const agents = {
     jarvis: !!(process.env.ELEVENLABS_AGENT_ID && elevenKey()),
     ads: true,
+    marketing: !!(process.env.ANTHROPIC_API_KEY && process.env.KV_REST_API_URL && process.env.BLOB_READ_WRITE_TOKEN),
   };
 
   return res.status(200).json({
@@ -303,6 +312,94 @@ async function handleAgentSnapshot(req, res) {
   }
 }
 
+// ── Marketing team (Phase 1: research → create → propose → post) ─────────────
+
+function originBase(req) {
+  const proto = req.headers['x-forwarded-proto'] || 'https';
+  const host = req.headers['host'];
+  return `${proto}://${host}`;
+}
+
+async function kickSelf(req, action) {
+  // Fire-and-forget to self. We race the fetch against a tiny delay so the
+  // TCP/TLS handshake to Vercel's edge has time to start before the parent
+  // invocation returns (otherwise the runtime may terminate the socket mid
+  // connect and the chained call never reaches the server).
+  const passcode = process.env.OPERATOR_PASSCODE;
+  const url = `${originBase(req)}/api/cron/daily?action=${action}&chain=1`;
+  await Promise.race([
+    fetch(url, { headers: { Authorization: 'Bearer ' + passcode } })
+      .catch(e => console.error(`[marketing] kick ${action} failed:`, e.message)),
+    new Promise(r => setTimeout(r, 400)),
+  ]);
+}
+
+async function handleMarketingResearch(req, res) {
+  if (!checkPasscode(req)) return res.status(401).json({ error: 'unauthorized' });
+  try {
+    const brief = await runResearch();
+    // Chain → create next piece unless caller explicitly opted out.
+    if (req.query.chain !== '0') kickSelf(req, 'marketing-create');
+    return res.status(200).json({ ok: true, brief, chained: req.query.chain !== '0' });
+  } catch (err) {
+    console.error('[cron/daily] marketing-research error:', err.message);
+    return res.status(500).json({ error: err.message });
+  }
+}
+
+async function handleMarketingCreate(req, res) {
+  if (!checkPasscode(req)) return res.status(401).json({ error: 'unauthorized' });
+  try {
+    const piece = await createPiece();
+    // Chain → send to approval surface unless caller opted out.
+    if (req.query.chain !== '0') {
+      kickSelf(req, `marketing-propose&piece_id=${encodeURIComponent(piece.id)}`);
+    }
+    return res.status(200).json({ ok: true, piece });
+  } catch (err) {
+    console.error('[cron/daily] marketing-create error:', err.message);
+    return res.status(500).json({ error: err.message });
+  }
+}
+
+async function handleMarketingPropose(req, res) {
+  if (!checkPasscode(req)) return res.status(401).json({ error: 'unauthorized' });
+  const pieceId = req.query.piece_id;
+  if (!pieceId) return res.status(400).json({ error: 'piece_id required' });
+  try {
+    const piece = await getPiece(pieceId);
+    if (!piece) return res.status(404).json({ error: 'piece not found' });
+    const via = await sendForApproval(piece, originBase(req));
+    return res.status(200).json({ ok: true, via, piece_id: pieceId });
+  } catch (err) {
+    console.error('[cron/daily] marketing-propose error:', err.message);
+    return res.status(500).json({ error: err.message });
+  }
+}
+
+async function handleMarketingPost(req, res) {
+  if (!checkPasscode(req)) return res.status(401).json({ error: 'unauthorized' });
+  const pieceId = req.query.piece_id;
+  if (!pieceId) return res.status(400).json({ error: 'piece_id required' });
+  try {
+    const result = await postApprovedPiece(pieceId);
+    return res.status(200).json({ ok: true, ...result });
+  } catch (err) {
+    console.error('[cron/daily] marketing-post error:', err.message);
+    return res.status(500).json({ error: err.message });
+  }
+}
+
+async function handleMetaScopesCheck(req, res) {
+  if (!checkPasscode(req)) return res.status(401).json({ error: 'unauthorized' });
+  try {
+    const result = await checkMetaScopes();
+    return res.status(200).json(result);
+  } catch (err) {
+    return res.status(500).json({ error: err.message });
+  }
+}
+
 // ── Giveaway picker ───────────────────────────────────────────────────────────
 
 async function handleGiveawayPick(req, res) {
@@ -353,6 +450,11 @@ export default async function handler(req, res) {
   if (action === 'agent-snapshot') return handleAgentSnapshot(req, res);
   if (action === 'register-webhook') return handleRegisterWebhook(req, res);
   if (action === 'giveaway-pick') return handleGiveawayPick(req, res);
+  if (action === 'marketing-research') return handleMarketingResearch(req, res);
+  if (action === 'marketing-create') return handleMarketingCreate(req, res);
+  if (action === 'marketing-propose') return handleMarketingPropose(req, res);
+  if (action === 'marketing-post') return handleMarketingPost(req, res);
+  if (action === 'meta-scopes-check') return handleMetaScopesCheck(req, res);
 
   // Vercel cron sends GET; allow POST for manual testing
   if (req.method !== 'GET' && req.method !== 'POST') return res.status(405).end();
@@ -427,6 +529,15 @@ export default async function handler(req, res) {
   } catch (err) {
     console.error('[cron/daily] ad-check error:', err.message);
     log.errors.push(`ad-check: ${err.message}`);
+  }
+
+  // ── 3. Marketing team (fire-and-forget; each step chains to the next via self-fetch) ──
+  try {
+    kickSelf(req, 'marketing-research');
+    log.marketing = 'kicked';
+  } catch (err) {
+    console.error('[cron/daily] marketing kickoff error:', err.message);
+    log.errors.push(`marketing: ${err.message}`);
   }
 
   return res.status(200).json(log);
