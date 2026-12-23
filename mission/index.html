@@ -436,28 +436,6 @@
     background: var(--cyan);
     box-shadow: 0 0 6px rgba(0,229,255,0.6);
   }
-  .voice-btn {
-    background: transparent;
-    border: 1px solid var(--cyan);
-    color: var(--cyan);
-    font-family: var(--mono);
-    font-size: 12px;
-    letter-spacing: 0.35em;
-    padding: 10px 24px;
-    cursor: pointer;
-    text-shadow: 0 0 6px rgba(0,229,255,0.4);
-    transition: all 0.15s;
-    min-width: 140px;
-  }
-  .voice-btn:hover { background: var(--cyan-faint); }
-  .voice-btn.live {
-    border-color: var(--amber);
-    color: var(--amber);
-    text-shadow: 0 0 6px rgba(255,179,71,0.4);
-  }
-  .voice-btn.live:hover { background: rgba(255,179,71,0.08); }
-  .voice-btn:disabled { opacity: 0.4; cursor: not-allowed; }
-
   .voice-status {
     font-family: var(--mono);
     font-size: 10.5px;
@@ -673,22 +651,37 @@
     .agent-card.live .dot, .voice-status.on .dot { animation: none !important; opacity: 1; }
   }
 
-  /* ─────────── ElevenLabs widget (hidden, programmatically driven) ───────────
-     The <elevenlabs-convai> web component is mounted but visually hidden —
-     our HUD's START/STOP buttons dispatch clicks on its internal call button
-     via shadow DOM. We can't use display:none (mic/audio context may fail if
-     the element is removed from layout), so we shrink it to 1px and make it
-     transparent + non-interactive while keeping it in flow. */
+  /* ─────────── ElevenLabs widget (visible, self-driven) ───────────
+     The <elevenlabs-convai> web component owns its own UI and controls —
+     we just dock it into our bottom voice bar and tint the orb with
+     supported attributes (avatar-orb-color-1/-2, variant). We don't poke
+     its shadow DOM. */
   elevenlabs-convai {
-    position: fixed;
-    bottom: 0;
-    right: 0;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    opacity: 0;
-    pointer-events: none;
-    z-index: 1;
+    position: relative;
+    display: block;
+    width: auto;
+    min-width: 200px;
+    z-index: 5;
+    --el-primary-color: #00e5ff;
+    --el-accent-color: #ffb347;
+    --el-background-color: rgba(4, 12, 30, 0.75);
+    --el-text-color: #e8f4ff;
+  }
+
+  #voice-widget-slot {
+    flex: 1;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    min-height: 56px;
+    padding: 2px 0;
+  }
+  #voice-widget-slot:empty::before {
+    content: '// VOICE WIDGET LOADING…';
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: 0.3em;
+    color: var(--ink-faint);
   }
 </style>
 </head>
@@ -826,11 +819,8 @@
 
     <div class="hud-bottom">
       <div class="voice-bar">
-        <button class="voice-btn" id="voice-btn">START</button>
         <div class="voice-status" id="voice-status"><span class="dot"></span>IDLE</div>
-      </div>
-      <div class="transcript" id="transcript">
-        <div class="transcript-empty">— AWAITING SPEECH —</div>
+        <div id="voice-widget-slot"><!-- <elevenlabs-convai> mounted here after auth --></div>
       </div>
       <div class="voice-error" id="voice-error"></div>
     </div>
@@ -915,6 +905,9 @@
       startClock();
       startAutoRefresh();
       renderAll();
+      // Mount the ElevenLabs voice widget as soon as we're authed. The widget
+      // itself handles the Start-a-call button and mic request; we just dock it.
+      initVoiceWidget().catch(e => console.error('[voice] init failed', e));
     } else {
       el('auth-err').textContent = '> AUTH REJECTED';
     }
@@ -922,14 +915,12 @@
   }
 
   function logout() {
-    stopVoice();
     // Tear down the widget on logout so the next session starts clean.
-    if (widgetObserver) { widgetObserver.disconnect(); widgetObserver = null; }
     if (voiceWidget) { voiceWidget.remove(); voiceWidget = null; }
-    widgetReady = false;
     stopAutoRefresh();
     passcode = '';
     lastData = null;
+    setVoiceState('idle');
     el('hud').classList.remove('active');
     el('dashboard').classList.remove('active');
     el('auth').style.display = 'flex';
@@ -1296,54 +1287,38 @@
   }
   requestAnimationFrame(tickWave);
 
-  // ═════════════════════════ VOICE ═════════════════════════
-  el('voice-btn').addEventListener('click', () => {
-    // Guard against double-click during startup — never call stopVoice()
-    // while we're still negotiating the session (that was the "User-Initiated
-    // Abort" trigger). Only idle/error can start; only listening/speaking can stop.
-    if (voiceState === 'connecting') return;
-    if (voiceState === 'idle' || voiceState === 'error') startVoice();
-    else if (voiceState === 'listening' || voiceState === 'speaking') stopVoice();
-  });
+  // ═════════════════════════ VOICE STATE DISPLAY ═════════════════════════
+  // The <elevenlabs-convai> widget owns the actual voice controls. Our only
+  // job here is to mirror its state into HUD badges when we can.
 
   function setVoiceState(next) {
     voiceState = next;
-    const btn = el('voice-btn');
     const stat = el('voice-status');
     el('b-online').classList.remove('on');
     el('b-standby').classList.remove('on');
     el('b-responding').classList.remove('on');
     stat.classList.remove('on', 'amber');
-    btn.classList.remove('live');
 
     if (next === 'idle') {
-      btn.textContent = 'START';
-      stat.innerHTML = '<span class="dot"></span>IDLE';
+      stat.innerHTML = '<span class="dot"></span>IDLE · USE WIDGET →';
       el('wave-label').textContent = '// AUDIO IDLE';
     } else if (next === 'connecting') {
-      btn.textContent = 'CONNECTING';
-      btn.classList.add('live');
       stat.innerHTML = '<span class="dot"></span>LINKING…';
       stat.classList.add('on');
       el('wave-label').textContent = '// HANDSHAKE';
     } else if (next === 'listening') {
-      btn.textContent = 'STOP';
-      btn.classList.add('live');
-      stat.innerHTML = '<span class="dot"></span>LISTENING';
+      stat.innerHTML = '<span class="dot"></span>LIVE · LISTENING';
       stat.classList.add('on');
       el('b-online').classList.add('on');
       el('b-standby').classList.add('on');
-      el('wave-label').textContent = '// LISTENING';
+      el('wave-label').textContent = '// LIVE';
     } else if (next === 'speaking') {
-      btn.textContent = 'STOP';
-      btn.classList.add('live');
       stat.innerHTML = '<span class="dot"></span>JARVIS RESPONDING';
       stat.classList.add('on', 'amber');
       el('b-online').classList.add('on');
       el('b-responding').classList.add('on');
       el('wave-label').textContent = '// VOICE OUT';
     } else if (next === 'error') {
-      btn.textContent = 'START';
       stat.innerHTML = '<span class="dot"></span>ERROR';
       el('wave-label').textContent = '// LINK LOST';
     }
@@ -1362,19 +1337,23 @@
     t.scrollTop = t.scrollHeight;
   }
 
-  // ═════════════════════ WIDGET-BACKED VOICE CONTROL ═════════════════════
+  // ═════════════════════ EMBEDDED VOICE WIDGET ═════════════════════
   //
-  // The <elevenlabs-convai> web component is the official embeddable voice
-  // UI. It handles mic, WebRTC, audio, transcript, and reconnection on its
-  // own. We render it hidden off-screen (see CSS above) and drive it by
-  // dispatching clicks on its internal CallButton inside the open shadow
-  // root. State is mirrored back by watching the button's aria-label
-  // ("Start a call" ↔ "End call") via MutationObserver, and by listening
-  // for the widget's one DOM event: `elevenlabs-convai:call`.
+  // The <elevenlabs-convai> web component is the official voice UI. It owns
+  // mic, WebRTC, audio, transcript, start/stop controls, and reconnection
+  // on its own. We only:
+  //   1. Mount it into the bottom voice bar with styling attributes
+  //   2. Listen to its one public DOM event (`elevenlabs-convai:call`)
+  //      to flip our HUD badge to LIVE when a call starts
+  //   3. Leave the shadow DOM alone — no clicking, no observing
+  //
+  // Caveats we accept because the widget's internal state isn't exposed:
+  //   - We can't detect "listening vs speaking" — HUD stays on LIVE once
+  //     a call starts, orb & waveform pulse at a generic active level
+  //   - We can't detect call end — badges stay LIVE until the page is
+  //     reloaded or the user logs out
 
   let voiceWidget = null;
-  let widgetReady = false;
-  let widgetObserver = null;
 
   function showVoiceError(msg, hint) {
     const e = el('voice-error');
@@ -1411,36 +1390,6 @@
     }
   }
 
-  // Find the widget's call button inside its open shadow root. The CallButton
-  // component (see elevenlabs/packages:convai-widget-core/src/widget/CallButton.tsx)
-  // renders aria-label "Start a call" when disconnected and "End call" when active.
-  function findCallButton() {
-    if (!voiceWidget || !voiceWidget.shadowRoot) return null;
-    const btns = voiceWidget.shadowRoot.querySelectorAll('button[aria-label]');
-    for (const b of btns) {
-      const label = (b.getAttribute('aria-label') || '').toLowerCase();
-      if (label.includes('start') && label.includes('call')) return { btn: b, kind: 'start' };
-      if (label === 'end call' || (label.includes('end') && label.includes('call'))) return { btn: b, kind: 'end' };
-    }
-    return null;
-  }
-
-  function reflectWidgetState() {
-    const found = findCallButton();
-    if (!found) return;
-    if (found.kind === 'end') {
-      // Widget is actively in a call.
-      if (voiceState === 'connecting' || voiceState === 'idle' || voiceState === 'error') {
-        setVoiceState('listening');
-      }
-    } else if (found.kind === 'start') {
-      // Widget is disconnected. Only flip to idle if we weren't just clicking START.
-      if (voiceState === 'listening' || voiceState === 'speaking') {
-        setVoiceState('idle');
-      }
-    }
-  }
-
   async function initVoiceWidget() {
     if (voiceWidget) return true;
 
@@ -1469,79 +1418,47 @@
     try {
       await customElements.whenDefined('elevenlabs-convai');
     } catch (err) {
-      showVoiceError('Could not load voice widget script.', 'Check network / ad-blocker. Script is served from unpkg.com.');
+      showVoiceError('Could not load voice widget script.',
+        'Check network / ad-blocker. Script is served from unpkg.com.');
       return false;
     }
 
-    // 3. Create and mount the widget.
+    // 3. Build the widget. All customization is via the official attribute
+    //    surface (see elevenlabs/packages:convai-widget-core attributes.ts):
+    //      - avatar-orb-color-1 / -color-2 tint the widget's own orb
+    //      - variant / placement control the layout
+    //      - transcript shows message history inside the widget
+    //      - dismissible=false so it stays visible in the dock
+    //      - default-expanded=true opens the card immediately
     voiceWidget = document.createElement('elevenlabs-convai');
     voiceWidget.setAttribute('agent-id', agentId);
-    voiceWidget.setAttribute('always-expanded', 'true');  // Keeps CallButton directly in the DOM
-    document.body.appendChild(voiceWidget);
+    voiceWidget.setAttribute('variant', 'compact');
+    voiceWidget.setAttribute('placement', 'bottom');
+    voiceWidget.setAttribute('avatar-orb-color-1', '#00e5ff');
+    voiceWidget.setAttribute('avatar-orb-color-2', '#ffb347');
+    voiceWidget.setAttribute('default-expanded', 'true');
+    voiceWidget.setAttribute('dismissible', 'false');
+    voiceWidget.setAttribute('transcript', 'true');
+    voiceWidget.setAttribute('show-agent-status', 'true');
 
-    // 4. The widget fires this event once, before each call starts. We use it
-    //    to flip the badge to CONNECTING immediately on START click.
+    const slot = el('voice-widget-slot');
+    if (slot) slot.appendChild(voiceWidget);
+    else document.body.appendChild(voiceWidget);
+
+    // 4. The widget emits exactly one DOM event (`elevenlabs-convai:call`),
+    //    fired before the session connects. We use it to flip the HUD badge
+    //    to LIVE optimistically. There is no end-of-call event — accepted
+    //    tradeoff.
     voiceWidget.addEventListener('elevenlabs-convai:call', (e) => {
       console.log('[widget] elevenlabs-convai:call', e.detail);
-      if (voiceState === 'idle' || voiceState === 'error') setVoiceState('connecting');
+      setVoiceState('connecting');
+      // Flip to LIVE shortly after — the widget usually connects within 1-2s.
+      setTimeout(() => {
+        if (voiceState === 'connecting') setVoiceState('listening');
+      }, 2000);
     });
 
-    // 5. Watch the shadow DOM for aria-label flips so we reflect the real
-    //    connected/disconnected state back into our HUD badges.
-    const waitForShadow = () => {
-      if (voiceWidget.shadowRoot) {
-        widgetObserver = new MutationObserver(() => reflectWidgetState());
-        widgetObserver.observe(voiceWidget.shadowRoot, {
-          childList: true,
-          subtree: true,
-          attributes: true,
-          attributeFilter: ['aria-label'],
-        });
-        widgetReady = true;
-        reflectWidgetState();
-      } else {
-        setTimeout(waitForShadow, 100);
-      }
-    };
-    waitForShadow();
-
     return true;
-  }
-
-  async function startVoice() {
-    clearVoiceError();
-    if (!widgetReady || !voiceWidget) {
-      const ok = await initVoiceWidget();
-      if (!ok) { setVoiceState('error'); return; }
-    }
-    const found = findCallButton();
-    if (!found) {
-      showVoiceError(
-        'Widget call button not found yet.',
-        'The widget is still initializing — wait a second and press START again.'
-      );
-      setVoiceState('error');
-      return;
-    }
-    if (found.kind === 'start') {
-      setVoiceState('connecting');
-      found.btn.click();   // This triggers the widget's startSession internally.
-      // The MutationObserver will flip us to LISTENING when aria-label becomes "End call".
-    } else {
-      // Already in a call — just reflect that.
-      setVoiceState('listening');
-    }
-  }
-
-  async function stopVoice() {
-    if (!voiceWidget) { setVoiceState('idle'); return; }
-    const found = findCallButton();
-    if (found && found.kind === 'end') {
-      found.btn.click();   // Widget runs its own end-confirmation + endSession.
-    }
-    // Observer will flip to idle when aria-label becomes "Start a call" again.
-    // Set optimistically so the button text updates immediately.
-    setVoiceState('idle');
   }
 
   // Orb pulse driven by voice state (we no longer have direct SDK audio data,
