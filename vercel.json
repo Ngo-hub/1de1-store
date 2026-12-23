@@ -1,7 +1,17 @@
 {
   "rewrites": [
-    { "source": "/", "destination": "/drop/index.html" },
-    { "source": "/uni-001", "destination": "/uni-001.html" }
+    {
+      "source": "/",
+      "destination": "/drop/index.html"
+    },
+    {
+      "source": "/uni-001",
+      "destination": "/uni-001.html"
+    },
+    {
+      "source": "/story",
+      "destination": "/drop/story.html"
+    }
   ],
   "crons": [
     {
