@@ -123,18 +123,24 @@ async function handleHudData(req, res) {
   const shopifyStart = Date.now();
   const metaStart = Date.now();
 
-  const [salesR, adsR, ordersR] = await Promise.allSettled([
+  const [salesTodayR, salesMonthR, adsR, ordersR] = await Promise.allSettled([
     getSalesSummary('today'),
+    getSalesSummary('month'),
     getAdInsights('today'),
     getRecentOrders(),
   ]);
 
-  const sales = salesR.status === 'fulfilled' ? salesR.value : null;
+  const sales = salesTodayR.status === 'fulfilled' ? salesTodayR.value : null;
+  const salesMonth = salesMonthR.status === 'fulfilled' ? salesMonthR.value : null;
   const ads = adsR.status === 'fulfilled' ? adsR.value : [];
   const recentOrders = ordersR.status === 'fulfilled' ? ordersR.value : [];
   const adSummary = summarizeAdInsights(ads);
 
-  const salesGoal = parseFloat(process.env.DAILY_SALES_GOAL || '0') || 0;
+  const monthlyGoal = parseFloat(process.env.SALES_GOAL_MONTHLY || '10000') || 10000;
+  const now = new Date();
+  const daysInMonth = new Date(now.getUTCFullYear(), now.getUTCMonth() + 1, 0).getUTCDate();
+  const dayOfMonth = now.getUTCDate();
+  const dailyTarget = parseFloat((monthlyGoal / daysInMonth).toFixed(2));
 
   const agents = {
     jarvis: !!(process.env.ELEVENLABS_AGENT_ID && elevenKey()),
@@ -143,17 +149,19 @@ async function handleHudData(req, res) {
 
   return res.status(200).json({
     sales,
+    salesMonth,
     adSummary,
     ads,
     recentOrders,
-    salesGoal,
+    goal: { monthly: monthlyGoal, daysInMonth, dayOfMonth, dailyTarget },
     agents,
     timings: {
-      shopifyMs: salesR.status === 'fulfilled' ? Date.now() - shopifyStart : null,
+      shopifyMs: salesTodayR.status === 'fulfilled' ? Date.now() - shopifyStart : null,
       metaMs: adsR.status === 'fulfilled' ? Date.now() - metaStart : null,
     },
     errors: {
-      shopify: salesR.status === 'rejected' ? salesR.reason?.message : null,
+      shopify: salesTodayR.status === 'rejected' ? salesTodayR.reason?.message : null,
+      shopifyMonth: salesMonthR.status === 'rejected' ? salesMonthR.reason?.message : null,
       meta: adsR.status === 'rejected' ? adsR.reason?.message : null,
     },
     syncedAt: Date.now(),
@@ -167,22 +175,42 @@ async function handleVoiceToken(req, res) {
 
   const agentId = process.env.ELEVENLABS_AGENT_ID || '';
   const apiKey = elevenKey();
-  if (!agentId || !apiKey) return res.status(503).json({ error: 'voice-not-configured' });
 
+  if (!agentId) {
+    return res.status(503).json({ error: 'config', detail: 'ELEVENLABS_AGENT_ID is not set in Vercel env vars' });
+  }
+  if (!apiKey) {
+    return res.status(503).json({ error: 'config', detail: 'ELEVENLABS_API_KEY (or ELEVEN_API_KEY) is not set' });
+  }
+
+  // Try signed-url endpoint first (needed if the agent requires auth).
   try {
     const r = await fetch(
       `https://api.elevenlabs.io/v1/convai/conversation/get_signed_url?agent_id=${encodeURIComponent(agentId)}`,
       { headers: { 'xi-api-key': apiKey } }
     );
-    if (!r.ok) {
-      const err = await r.json().catch(() => ({}));
-      return res.status(502).json({ error: `elevenlabs ${r.status}`, detail: err });
+    if (r.ok) {
+      const data = await r.json();
+      return res.status(200).json({ agentId, signedUrl: data.signed_url, method: 'signed-url' });
     }
-    const data = await r.json();
-    return res.status(200).json({ signedUrl: data.signed_url, agentId });
+    const errText = await r.text();
+    console.warn('[voice-token] get_signed_url', r.status, errText.slice(0, 300));
+    // Fall through — client can still try the public-agent path with agentId alone.
+    return res.status(200).json({
+      agentId,
+      signedUrl: null,
+      method: 'public-fallback',
+      upstreamStatus: r.status,
+      upstreamError: errText.slice(0, 300),
+    });
   } catch (err) {
-    console.error('[cron/daily] voice-token error:', err.message);
-    return res.status(500).json({ error: err.message });
+    console.error('[voice-token] fetch error', err.message);
+    return res.status(200).json({
+      agentId,
+      signedUrl: null,
+      method: 'public-fallback',
+      error: err.message,
+    });
   }
 }
 

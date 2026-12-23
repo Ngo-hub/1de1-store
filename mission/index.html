@@ -505,6 +505,29 @@
   .t-line .msg { color: var(--ink); flex: 1; }
   .transcript-empty { color: var(--ink-faint); font-size: 10px; letter-spacing: 0.25em; text-align: center; padding: 8px 0; }
 
+  .voice-error {
+    background: rgba(50,12,18,0.82);
+    backdrop-filter: blur(12px);
+    border: 1px solid rgba(255,107,122,0.5);
+    border-top: none;
+    padding: 10px 18px;
+    font-family: var(--mono);
+    font-size: 10.5px;
+    letter-spacing: 0.12em;
+    color: #ff6b7a;
+    display: none;
+    line-height: 1.55;
+  }
+  .voice-error.show { display: block; }
+  .voice-error .err-hint { color: var(--ink-dim); font-size: 10px; margin-top: 4px; letter-spacing: 0.1em; }
+  .voice-error .err-close {
+    float: right;
+    cursor: pointer;
+    color: var(--ink-dim);
+    padding-left: 10px;
+  }
+  .voice-error .err-close:hover { color: #ff6b7a; }
+
   /* ─────────── LEGACY DASHBOARD (compact) ─────────── */
   #dashboard {
     display: none;
@@ -687,8 +710,12 @@
           <div class="vital-bar"><span id="b-agents"></span></div>
         </div>
         <div class="vital">
-          <div class="vital-row"><label>SALES vs GOAL</label><span class="v amber" id="v-goal">—</span></div>
-          <div class="vital-bar amber"><span id="b-goal"></span></div>
+          <div class="vital-row"><label>MTD vs GOAL</label><span class="v amber" id="v-goal-month">—</span></div>
+          <div class="vital-bar amber"><span id="b-goal-month"></span></div>
+        </div>
+        <div class="vital">
+          <div class="vital-row"><label>TODAY PACE</label><span class="v amber" id="v-goal-day">—</span></div>
+          <div class="vital-bar amber"><span id="b-goal-day"></span></div>
         </div>
       </div>
 
@@ -762,6 +789,7 @@
       <div class="transcript" id="transcript">
         <div class="transcript-empty">— AWAITING SPEECH —</div>
       </div>
+      <div class="voice-error" id="voice-error"></div>
     </div>
   </div>
 
@@ -980,16 +1008,19 @@
     el('v-agents').textContent = live + ' / ' + total;
     setBar('b-agents', (live / total) * 100);
 
-    const rev = d.sales?.revenue ?? 0;
-    const goal = d.salesGoal ?? 0;
-    if (goal > 0) {
-      const pct = Math.min((rev / goal) * 100, 100);
-      el('v-goal').textContent = fmtUsd(rev) + ' / ' + fmtUsd(goal) + '  (' + pct.toFixed(0) + '%)';
-      setBar('b-goal', pct);
-    } else {
-      el('v-goal').textContent = fmtUsd(rev) + ' (no goal set)';
-      setBar('b-goal', 0);
-    }
+    const goal = d.goal || {};
+    const monthlyGoal = goal.monthly || 10000;
+    const dailyTarget = goal.dailyTarget || (monthlyGoal / (goal.daysInMonth || 30));
+    const monthRev = d.salesMonth?.revenue ?? 0;
+    const todayRev = d.sales?.revenue ?? 0;
+
+    const mPct = monthlyGoal > 0 ? Math.min((monthRev / monthlyGoal) * 100, 100) : 0;
+    el('v-goal-month').textContent = fmtUsd(monthRev) + ' / ' + fmtUsd(monthlyGoal) + '  (' + mPct.toFixed(0) + '%)';
+    setBar('b-goal-month', mPct);
+
+    const dPct = dailyTarget > 0 ? Math.min((todayRev / dailyTarget) * 100, 100) : 0;
+    el('v-goal-day').textContent = fmtUsd(todayRev) + ' / ' + fmtUsd(dailyTarget) + '  (' + dPct.toFixed(0) + '%)';
+    setBar('b-goal-day', dPct);
   }
 
   function renderActivity() {
@@ -1271,61 +1302,166 @@
     t.scrollTop = t.scrollHeight;
   }
 
+  function showVoiceError(msg, hint) {
+    const e = el('voice-error');
+    e.innerHTML =
+      '<span class="err-close" id="err-close" title="dismiss">✕</span>' +
+      '<div>! ' + esc(msg) + '</div>' +
+      (hint ? '<div class="err-hint">↳ ' + esc(hint) + '</div>' : '');
+    e.classList.add('show');
+    const close = el('err-close');
+    if (close) close.addEventListener('click', clearVoiceError);
+  }
+  function clearVoiceError() {
+    const e = el('voice-error');
+    e.innerHTML = '';
+    e.classList.remove('show');
+  }
+
   async function startVoice() {
     if (voiceConversation) return;
+    clearVoiceError();
     setVoiceState('connecting');
+
+    // STEP 1 — Fetch voice credentials from our backend.
+    let voiceConfig;
     try {
-      // 1. Get signed URL from our backend (keeps ELEVENLABS_API_KEY server-side)
       const r = await fetch('/api/cron/daily?action=voice-token', {
         headers: { Authorization: 'Bearer ' + passcode },
       });
-      if (!r.ok) throw new Error('voice-token ' + r.status);
-      const { signedUrl } = await r.json();
-
-      // 2. Ask for mic
-      await navigator.mediaDevices.getUserMedia({ audio: true });
-
-      // 3. Load ElevenLabs client from CDN
-      const { Conversation } = await import('https://esm.sh/@elevenlabs/client@0.4.0');
-
-      voiceConversation = await Conversation.startSession({
-        signedUrl,
-        onConnect: () => setVoiceState('listening'),
-        onDisconnect: () => {
-          voiceConversation = null;
-          setVoiceState('idle');
-        },
-        onMessage: (m) => {
-          if (!m?.message) return;
-          if (m.source === 'user') appendTranscript('user', m.message);
-          else if (m.source === 'ai') appendTranscript('agent', m.message);
-        },
-        onError: (e) => {
-          console.error('[voice]', e);
-          setVoiceState('error');
-          voiceConversation = null;
-        },
-        onModeChange: ({ mode }) => {
-          if (mode === 'speaking') setVoiceState('speaking');
-          else if (mode === 'listening') setVoiceState('listening');
-        },
-      });
-
-      // Pulse orb while agent speaks (driven by output freq data)
-      const pulseLoop = () => {
-        if (!voiceConversation) return;
-        try {
-          const v = voiceConversation.getOutputVolume?.();
-          if (typeof v === 'number') orbEnergy = Math.max(orbEnergy, v);
-        } catch {}
-        requestAnimationFrame(pulseLoop);
-      };
-      pulseLoop();
+      let body = {};
+      try { body = await r.json(); } catch {}
+      if (!r.ok) {
+        const detail = body?.detail || body?.error || ('HTTP ' + r.status);
+        showVoiceError(
+          'Voice backend: ' + detail,
+          r.status === 503
+            ? 'Set ELEVENLABS_AGENT_ID and ELEVENLABS_API_KEY in Vercel env vars.'
+            : null
+        );
+        setVoiceState('error');
+        return;
+      }
+      voiceConfig = body;
+      if (voiceConfig.upstreamStatus) {
+        console.warn('[voice] signed-url upstream', voiceConfig.upstreamStatus, voiceConfig.upstreamError);
+      }
     } catch (err) {
-      console.error('[voice] start failed', err);
+      showVoiceError('Network error fetching voice token: ' + err.message);
       setVoiceState('error');
-      voiceConversation = null;
+      return;
     }
+
+    // STEP 2 — Request microphone permission explicitly, surface specific denial reason.
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      showVoiceError('This browser has no microphone API.', 'Try Chrome, Edge, Firefox or Safari on HTTPS.');
+      setVoiceState('error');
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      // Release the test stream — the SDK will acquire its own.
+      stream.getTracks().forEach(t => t.stop());
+    } catch (err) {
+      let hint = null;
+      const name = err.name || '';
+      if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
+        hint = 'Click the padlock / mic icon in the address bar and allow microphone access, then try again.';
+      } else if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
+        hint = 'No microphone detected on this device.';
+      } else if (name === 'NotReadableError' || name === 'TrackStartError') {
+        hint = 'Another app is using the microphone. Close it and try again.';
+      } else if (name === 'SecurityError') {
+        hint = 'Microphone requires HTTPS. Check the page URL.';
+      }
+      showVoiceError('Microphone (' + (name || 'unknown') + '): ' + (err.message || 'blocked'), hint);
+      setVoiceState('error');
+      return;
+    }
+
+    // STEP 3 — Load the ElevenLabs browser SDK from CDN.
+    let Conversation;
+    try {
+      const mod = await import('https://esm.sh/@elevenlabs/client@0.4.0');
+      Conversation = mod.Conversation;
+      if (!Conversation) throw new Error('Conversation class not exported from SDK');
+    } catch (err) {
+      showVoiceError('Could not load voice SDK: ' + (err.message || err), 'Check network / CDN access.');
+      setVoiceState('error');
+      return;
+    }
+
+    // STEP 4 — Start the session. Prefer signedUrl (auth agents); fall back to agentId (public agents).
+    const sessionBase = {
+      onConnect: () => setVoiceState('listening'),
+      onDisconnect: () => {
+        voiceConversation = null;
+        setVoiceState('idle');
+      },
+      onMessage: (m) => {
+        if (!m?.message) return;
+        if (m.source === 'user') appendTranscript('user', m.message);
+        else if (m.source === 'ai') appendTranscript('agent', m.message);
+      },
+      onError: (e) => {
+        console.error('[voice] runtime', e);
+        const msg = e?.message || (typeof e === 'string' ? e : 'session error');
+        showVoiceError('Voice session: ' + msg);
+        setVoiceState('error');
+        voiceConversation = null;
+      },
+      onModeChange: ({ mode }) => {
+        if (mode === 'speaking') setVoiceState('speaking');
+        else if (mode === 'listening') setVoiceState('listening');
+      },
+    };
+
+    const attempts = [];
+    if (voiceConfig.signedUrl) attempts.push({ kind: 'signedUrl', cfg: { signedUrl: voiceConfig.signedUrl } });
+    if (voiceConfig.agentId) attempts.push({ kind: 'agentId',   cfg: { agentId:   voiceConfig.agentId   } });
+
+    if (attempts.length === 0) {
+      showVoiceError('No signedUrl or agentId returned from backend.',
+        'Check ELEVENLABS_AGENT_ID in Vercel env vars.');
+      setVoiceState('error');
+      return;
+    }
+
+    let lastErr = null;
+    for (const a of attempts) {
+      try {
+        voiceConversation = await Conversation.startSession({ ...a.cfg, ...sessionBase });
+        lastErr = null;
+        break;
+      } catch (err) {
+        console.warn('[voice] startSession via ' + a.kind + ' failed:', err);
+        lastErr = err;
+      }
+    }
+
+    if (!voiceConversation) {
+      const msg = lastErr?.message || (lastErr?.toString?.() || 'unknown');
+      let hint = null;
+      if (/agent/i.test(msg) || /not.*found/i.test(msg)) {
+        hint = 'Check that ELEVENLABS_AGENT_ID matches a live agent in your ElevenLabs account.';
+      } else if (/auth|401|403/i.test(msg)) {
+        hint = 'The agent requires auth but the signed URL fetch failed. Check ELEVENLABS_API_KEY scope.';
+      }
+      showVoiceError('Could not start voice: ' + msg, hint);
+      setVoiceState('error');
+      return;
+    }
+
+    // Pulse orb while agent speaks.
+    const pulseLoop = () => {
+      if (!voiceConversation) return;
+      try {
+        const v = voiceConversation.getOutputVolume?.();
+        if (typeof v === 'number') orbEnergy = Math.max(orbEnergy, v);
+      } catch {}
+      requestAnimationFrame(pulseLoop);
+    };
+    pulseLoop();
   }
 
   async function stopVoice() {
