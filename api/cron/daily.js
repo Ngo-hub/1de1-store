@@ -4,11 +4,15 @@ import { getSalesSummary, getTopProducts, getRecentOrders, registerOrdersWebhook
 import { getAdInsights, summarizeAdInsights, pickGiveawayWinner } from '../../lib/meta.js';
 import {
   runResearch,
-  createPiece,
-  sendForApproval,
+  sendIdeaCards,
+  startJarvisPath,
+  startShootPath,
+  skipIdea,
+  sendPreview,
   postApprovedPiece,
   checkMetaScopes,
   getPiece,
+  getIdea,
   telegramRegisterWebhook,
 } from '../../lib/marketing.js';
 
@@ -338,44 +342,73 @@ async function kickSelf(req, action) {
 async function handleMarketingResearch(req, res) {
   if (!checkPasscode(req)) return res.status(401).json({ error: 'unauthorized' });
   try {
-    const brief = await runResearch();
-    // Chain → create next piece unless caller explicitly opted out.
-    if (req.query.chain !== '0') kickSelf(req, 'marketing-create');
-    return res.status(200).json({ ok: true, brief, chained: req.query.chain !== '0' });
+    const { brief, ideas } = await runResearch();
+    // Chain → send the idea cards to Telegram unless caller opted out.
+    if (req.query.chain !== '0') kickSelf(req, 'marketing-propose-ideas');
+    return res.status(200).json({
+      ok: true,
+      chained: req.query.chain !== '0',
+      brief,
+      ideas: ideas.map(i => ({ id: i.id, concept: i.concept, product_name: i.product_name })),
+    });
   } catch (err) {
     console.error('[cron/daily] marketing-research error:', err.message);
     return res.status(500).json({ error: err.message });
   }
 }
 
-async function handleMarketingCreate(req, res) {
+async function handleMarketingProposeIdeas(req, res) {
   if (!checkPasscode(req)) return res.status(401).json({ error: 'unauthorized' });
   try {
-    const piece = await createPiece();
-    // Chain → send to approval surface unless caller opted out.
-    if (req.query.chain !== '0') {
-      kickSelf(req, `marketing-propose&piece_id=${encodeURIComponent(piece.id)}`);
+    const { kv } = await import('@vercel/kv');
+    const brief = await kv.get(`marketing:brief:${new Date().toISOString().slice(0, 10)}`);
+    if (!brief) return res.status(404).json({ error: 'no brief for today — run marketing-research first' });
+    const ideas = [];
+    for (const id of brief.idea_ids || []) {
+      const idea = await getIdea(id);
+      if (idea) ideas.push(idea);
     }
-    return res.status(200).json({ ok: true, piece });
+    const result = await sendIdeaCards(ideas);
+    return res.status(200).json({ ok: true, ...result });
   } catch (err) {
-    console.error('[cron/daily] marketing-create error:', err.message);
+    console.error('[cron/daily] marketing-propose-ideas error:', err.message);
     return res.status(500).json({ error: err.message });
   }
 }
 
-async function handleMarketingPropose(req, res) {
+async function handleMarketingStartShoot(req, res) {
   if (!checkPasscode(req)) return res.status(401).json({ error: 'unauthorized' });
-  const pieceId = req.query.piece_id;
-  if (!pieceId) return res.status(400).json({ error: 'piece_id required' });
+  const ideaId = req.query.idea_id;
+  if (!ideaId) return res.status(400).json({ error: 'idea_id required' });
   try {
-    const piece = await getPiece(pieceId);
-    if (!piece) return res.status(404).json({ error: 'piece not found' });
-    const via = await sendForApproval(piece, originBase(req));
-    return res.status(200).json({ ok: true, via, piece_id: pieceId });
+    const result = await startShootPath(ideaId);
+    return res.status(200).json({ ok: true, ...result });
+  } catch (err) { return res.status(500).json({ error: err.message }); }
+}
+
+async function handleMarketingStartJarvis(req, res) {
+  if (!checkPasscode(req)) return res.status(401).json({ error: 'unauthorized' });
+  const ideaId = req.query.idea_id;
+  if (!ideaId) return res.status(400).json({ error: 'idea_id required' });
+  try {
+    const overrideCap = req.query.override === '1';
+    const result = await startJarvisPath(ideaId, { overrideCap });
+    if (result.piece) await sendPreview(result.piece);
+    return res.status(200).json({ ok: true, ...result });
   } catch (err) {
-    console.error('[cron/daily] marketing-propose error:', err.message);
+    console.error('[cron/daily] marketing-start-jarvis error:', err.message);
     return res.status(500).json({ error: err.message });
   }
+}
+
+async function handleMarketingSkipIdea(req, res) {
+  if (!checkPasscode(req)) return res.status(401).json({ error: 'unauthorized' });
+  const ideaId = req.query.idea_id;
+  if (!ideaId) return res.status(400).json({ error: 'idea_id required' });
+  try {
+    const result = await skipIdea(ideaId);
+    return res.status(200).json({ ok: true, ...result });
+  } catch (err) { return res.status(500).json({ error: err.message }); }
 }
 
 async function handleMarketingPost(req, res) {
@@ -472,8 +505,10 @@ export default async function handler(req, res) {
   if (action === 'register-webhook') return handleRegisterWebhook(req, res);
   if (action === 'giveaway-pick') return handleGiveawayPick(req, res);
   if (action === 'marketing-research') return handleMarketingResearch(req, res);
-  if (action === 'marketing-create') return handleMarketingCreate(req, res);
-  if (action === 'marketing-propose') return handleMarketingPropose(req, res);
+  if (action === 'marketing-propose-ideas') return handleMarketingProposeIdeas(req, res);
+  if (action === 'marketing-start-shoot') return handleMarketingStartShoot(req, res);
+  if (action === 'marketing-start-jarvis') return handleMarketingStartJarvis(req, res);
+  if (action === 'marketing-skip-idea') return handleMarketingSkipIdea(req, res);
   if (action === 'marketing-post') return handleMarketingPost(req, res);
   if (action === 'meta-scopes-check') return handleMetaScopesCheck(req, res);
   if (action === 'telegram-setup') return handleTelegramSetup(req, res);
