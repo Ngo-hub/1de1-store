@@ -368,7 +368,9 @@ async function handleMarketingProposeIdeas(req, res) {
       const idea = await getIdea(id);
       if (idea) ideas.push(idea);
     }
-    const result = await sendIdeaCards(ideas);
+    const limitRaw = parseInt(req.query.limit, 10);
+    const limit = Number.isFinite(limitRaw) && limitRaw > 0 ? limitRaw : undefined;
+    const result = await sendIdeaCards(ideas, { limit });
     return res.status(200).json({ ok: true, ...result });
   } catch (err) {
     console.error('[cron/daily] marketing-propose-ideas error:', err.message);
