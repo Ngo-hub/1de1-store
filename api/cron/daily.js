@@ -4,6 +4,8 @@ import { getSalesSummary, getTopProducts, getRecentOrders, registerOrdersWebhook
 import { getAdInsights, summarizeAdInsights, pickGiveawayWinner } from '../../lib/meta.js';
 import {
   runResearch,
+  runResearchTopic,
+  runResearchSynth,
   sendIdeaCards,
   startJarvisPath,
   startShootPath,
@@ -17,6 +19,8 @@ import {
   sendResearchReportToTelegram,
   telegramRegisterWebhook,
 } from '../../lib/marketing.js';
+
+const RESEARCH_TOPIC_ORDER = ['tiktok', 'adlib', 'brands'];
 
 const SID = () => process.env.TWILIO_ACCOUNT_SID;
 const AUTH = () => process.env.TWILIO_AUTH_TOKEN;
@@ -340,13 +344,13 @@ function originBase(req) {
   return `${proto}://${host}`;
 }
 
-async function kickSelf(req, action) {
+async function kickSelf(req, action, extraQs = '') {
   // Fire-and-forget to self. We race the fetch against a tiny delay so the
   // TCP/TLS handshake to Vercel's edge has time to start before the parent
   // invocation returns (otherwise the runtime may terminate the socket mid
   // connect and the chained call never reaches the server).
   const passcode = process.env.OPERATOR_PASSCODE;
-  const url = `${originBase(req)}/api/cron/daily?action=${action}&chain=1`;
+  const url = `${originBase(req)}/api/cron/daily?action=${action}&chain=1${extraQs ? '&' + extraQs : ''}`;
   await Promise.race([
     fetch(url, { headers: { Authorization: 'Bearer ' + passcode } })
       .catch(e => console.error(`[marketing] kick ${action} failed:`, e.message)),
@@ -354,20 +358,65 @@ async function kickSelf(req, action) {
   ]);
 }
 
+// Research is chained because Hobby caps every function at 60s but we want
+// a real research pass with ~9 web_search uses across 3 topic domains:
+//   research   → topic:tiktok → topic:adlib → topic:brands → synth → propose
 async function handleMarketingResearch(req, res) {
   if (!checkPasscode(req)) return res.status(401).json({ error: 'unauthorized' });
+  // Kick the first topic step asynchronously; return immediately so the
+  // caller doesn't block on the whole chain.
+  kickSelf(req, 'marketing-research-topic', `topic=${RESEARCH_TOPIC_ORDER[0]}`);
+  return res.status(200).json({
+    ok: true,
+    chained: true,
+    message: 'research chain started; see marketing:report:YYYY-MM-DD in KV or /mission for results',
+    chain: [...RESEARCH_TOPIC_ORDER.map(t => `topic:${t}`), 'synth', 'propose-ideas'],
+  });
+}
+
+async function handleMarketingResearchTopic(req, res) {
+  if (!checkPasscode(req)) return res.status(401).json({ error: 'unauthorized' });
+  const topic = req.query.topic;
+  if (!RESEARCH_TOPIC_ORDER.includes(topic)) {
+    return res.status(400).json({ error: `topic must be one of ${RESEARCH_TOPIC_ORDER.join(', ')}` });
+  }
   try {
-    const { brief, ideas } = await runResearch();
-    // Chain → send the idea cards to Telegram unless caller opted out.
-    if (req.query.chain !== '0') kickSelf(req, 'marketing-propose-ideas');
+    const record = await runResearchTopic(topic);
+    // Chain to next topic, or to synth if this was the last one.
+    const idx = RESEARCH_TOPIC_ORDER.indexOf(topic);
+    const next = RESEARCH_TOPIC_ORDER[idx + 1];
+    if (req.query.chain === '1') {
+      if (next) {
+        kickSelf(req, 'marketing-research-topic', `topic=${next}`);
+      } else {
+        kickSelf(req, 'marketing-research-synth');
+      }
+    }
     return res.status(200).json({
       ok: true,
-      chained: req.query.chain !== '0',
-      brief,
-      ideas: ideas.map(i => ({ id: i.id, concept: i.concept, product_name: i.product_name })),
+      topic,
+      findings: record.findings.length,
+      citations: record.citations_count,
+      next: next ? `topic:${next}` : 'synth',
     });
   } catch (err) {
-    console.error('[cron/daily] marketing-research error:', err.message);
+    console.error(`[cron/daily] research-topic ${topic} error:`, err.message);
+    return res.status(500).json({ error: err.message });
+  }
+}
+
+async function handleMarketingResearchSynth(req, res) {
+  if (!checkPasscode(req)) return res.status(401).json({ error: 'unauthorized' });
+  try {
+    const { brief, ideas } = await runResearchSynth();
+    if (req.query.chain === '1') kickSelf(req, 'marketing-propose-ideas');
+    return res.status(200).json({
+      ok: true,
+      brief: { picked_types: brief.picked_types, _citations_count: brief._citations_count },
+      ideas: ideas.map(i => ({ id: i.id, content_type: i.content_type, product_name: i.product_name })),
+    });
+  } catch (err) {
+    console.error('[cron/daily] research-synth error:', err.message);
     return res.status(500).json({ error: err.message });
   }
 }
@@ -548,6 +597,8 @@ export default async function handler(req, res) {
   if (action === 'register-webhook') return handleRegisterWebhook(req, res);
   if (action === 'giveaway-pick') return handleGiveawayPick(req, res);
   if (action === 'marketing-research') return handleMarketingResearch(req, res);
+  if (action === 'marketing-research-topic') return handleMarketingResearchTopic(req, res);
+  if (action === 'marketing-research-synth') return handleMarketingResearchSynth(req, res);
   if (action === 'marketing-propose-ideas') return handleMarketingProposeIdeas(req, res);
   if (action === 'marketing-report') return handleMarketingReport(req, res);
   if (action === 'marketing-start-shoot') return handleMarketingStartShoot(req, res);
