@@ -13,6 +13,8 @@ import {
   checkMetaScopes,
   getPiece,
   getIdea,
+  getTodaysReport,
+  sendResearchReportToTelegram,
   telegramRegisterWebhook,
 } from '../../lib/marketing.js';
 
@@ -161,6 +163,18 @@ async function handleHudData(req, res) {
     marketing: !!(process.env.ANTHROPIC_API_KEY && process.env.KV_REST_API_URL && process.env.BLOB_READ_WRITE_TOKEN),
   };
 
+  // Today's marketing research report (if any) for the Mission Control panel.
+  // Null if we haven't run research today — the panel hides itself.
+  let marketing = null;
+  try {
+    const todaysReport = await getTodaysReport();
+    if (todaysReport?.md) {
+      marketing = { todays_report_md: todaysReport.md, todays_report_ts: todaysReport._ts };
+    }
+  } catch (err) {
+    console.warn('[cron/daily] hud-data marketing read failed:', err.message);
+  }
+
   return res.status(200).json({
     sales,
     salesMonth,
@@ -169,6 +183,7 @@ async function handleHudData(req, res) {
     recentOrders,
     goal: { monthly: monthlyGoal, daysInMonth, dayOfMonth, dailyTarget },
     agents,
+    marketing,
     timings: {
       shopifyMs: salesTodayR.status === 'fulfilled' ? Date.now() - shopifyStart : null,
       metaMs: adsR.status === 'fulfilled' ? Date.now() - metaStart : null,
@@ -371,9 +386,35 @@ async function handleMarketingProposeIdeas(req, res) {
     const limitRaw = parseInt(req.query.limit, 10);
     const limit = Number.isFinite(limitRaw) && limitRaw > 0 ? limitRaw : undefined;
     const result = await sendIdeaCards(ideas, { limit });
-    return res.status(200).json({ ok: true, ...result });
+    // Follow with the research report so every batch ends with "show your work".
+    // Only send on a full-batch send (no limit), otherwise test cards would
+    // repost the report.
+    let reportResult = null;
+    if (!limit) {
+      reportResult = await sendResearchReportToTelegram().catch(err => {
+        console.warn('[marketing] report send failed:', err.message);
+        return { error: err.message };
+      });
+    }
+    return res.status(200).json({ ok: true, ...result, report: reportResult });
   } catch (err) {
     console.error('[cron/daily] marketing-propose-ideas error:', err.message);
+    return res.status(500).json({ error: err.message });
+  }
+}
+
+async function handleMarketingReport(req, res) {
+  if (!checkPasscode(req)) return res.status(401).json({ error: 'unauthorized' });
+  try {
+    const rec = await getTodaysReport();
+    if (!rec) return res.status(404).json({ error: 'no report for today — run marketing-research first' });
+    if (req.query.send === '1') {
+      const out = await sendResearchReportToTelegram();
+      return res.status(200).json({ ok: true, send: out, md: rec.md });
+    }
+    return res.status(200).json({ ok: true, md: rec.md, _ts: rec._ts });
+  } catch (err) {
+    console.error('[cron/daily] marketing-report error:', err.message);
     return res.status(500).json({ error: err.message });
   }
 }
@@ -508,6 +549,7 @@ export default async function handler(req, res) {
   if (action === 'giveaway-pick') return handleGiveawayPick(req, res);
   if (action === 'marketing-research') return handleMarketingResearch(req, res);
   if (action === 'marketing-propose-ideas') return handleMarketingProposeIdeas(req, res);
+  if (action === 'marketing-report') return handleMarketingReport(req, res);
   if (action === 'marketing-start-shoot') return handleMarketingStartShoot(req, res);
   if (action === 'marketing-start-jarvis') return handleMarketingStartJarvis(req, res);
   if (action === 'marketing-skip-idea') return handleMarketingSkipIdea(req, res);

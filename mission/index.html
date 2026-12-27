@@ -815,6 +815,14 @@
         <h3>// AGENTS</h3>
         <div class="agent-list" id="agent-list"></div>
       </div>
+
+      <div class="panel" id="report-panel" style="display:none">
+        <h3 style="display:flex;justify-content:space-between;align-items:center;cursor:pointer" id="report-head">
+          <span>// RESEARCH REPORT</span>
+          <span id="report-toggle" style="font-size:11px;opacity:.6">[OPEN]</span>
+        </h3>
+        <pre id="report-body" style="display:none;white-space:pre-wrap;font-size:11px;line-height:1.5;color:#b7d8d0;margin:0;max-height:420px;overflow:auto"></pre>
+      </div>
     </aside>
 
     <div class="hud-bottom">
@@ -1013,7 +1021,33 @@
     renderVitals();
     renderActivity();
     renderAgents();
+    renderReport();
     renderDashboard();
+  }
+
+  function renderReport() {
+    const panel = el('report-panel');
+    const body  = el('report-body');
+    if (!panel || !body) return;
+    const md = lastData?.marketing?.todays_report_md;
+    if (!md) { panel.style.display = 'none'; return; }
+    panel.style.display = '';
+    body.textContent = md;
+  }
+
+  // Toggle open/closed on click (bind once; safe on re-render).
+  if (!window._reportToggleBound) {
+    window._reportToggleBound = true;
+    document.addEventListener('click', e => {
+      const head = e.target.closest && e.target.closest('#report-head');
+      if (!head) return;
+      const body = el('report-body');
+      const tog  = el('report-toggle');
+      if (!body || !tog) return;
+      const open = body.style.display === '';
+      body.style.display = open ? 'none' : '';
+      tog.textContent = open ? '[OPEN]' : '[CLOSE]';
+    });
   }
 
   function renderVitals() {
