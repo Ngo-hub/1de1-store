@@ -335,8 +335,15 @@
   .model{position:relative;border:0;padding:0;background:#cfcbc7;cursor:pointer;aspect-ratio:880/1168;overflow:hidden;outline:none}
   .model img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
   .model img{transition:filter .35s,opacity .35s}
-  .model .sf{opacity:0}
-  .model.playing .sf{opacity:1}
+  .model .turn{position:absolute;inset:0;transform-origin:50% 100%}
+  .model .turn img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+  .model .turn .bk{opacity:0}
+  .model.playing .turn{animation:turnBody 1.9s cubic-bezier(.45,.05,.55,.95)}
+  .model.playing .turn .fr{animation:turnFront 1.9s steps(1,end)}
+  .model.playing .turn .bk{animation:turnBack 1.9s steps(1,end)}
+  @keyframes turnBody{0%{transform:scaleX(1)}25%{transform:scaleX(.42)}50%{transform:scaleX(1)}75%{transform:scaleX(.42)}100%{transform:scaleX(1)}}
+  @keyframes turnFront{0%{opacity:1}25%{opacity:0}75%{opacity:1}}
+  @keyframes turnBack{0%{opacity:0}25%{opacity:1}75%{opacity:0}}
   .model .tag{position:absolute;left:10px;top:10px;z-index:2;font-family:'Inter',sans-serif;font-size:10px;letter-spacing:.3em;text-transform:uppercase;color:var(--ink);background:rgba(247,245,240,.88);padding:6px 9px}
   .model .tp{position:absolute;right:10px;bottom:10px;z-index:2;font-family:'Inter',sans-serif;font-size:12px;letter-spacing:.1em;color:var(--ink);background:rgba(247,245,240,.88);padding:6px 9px}
   .model .hint{position:absolute;left:50%;bottom:10px;transform:translateX(-50%);z-index:2;font-family:'Inter',sans-serif;font-size:9px;letter-spacing:.28em;text-transform:uppercase;color:var(--ink);opacity:0;transition:opacity .3s;white-space:nowrap}
@@ -763,7 +770,7 @@ function rowHTML(x){return '<img src="'+x.col.cut+'" alt="" loading="lazy"><div>
 
 /* ---------- first screen: the fits ---------- */
 const FITS=[
-  {img:'fit1',items:[['Chunky-Zip Hoodie','Navy Blue with Sky Blue'],['Layered Tee','Light Yellow'],['Reflection Sweats','Dark Gray']]},
+  {img:'fit1',back:true,items:[['Chunky-Zip Hoodie','Navy Blue with Sky Blue'],['Layered Tee','Light Yellow'],['Reflection Sweats','Dark Gray']]},
   {img:'fit2',items:[['Striped L/S','Black with Flower Gray'],['Reflection Sweats','Black']]},
   {img:'fit3',items:[['Fleece Zip Hoodie','Black with Leopard Gray'],['Layered Tee','Black'],['Reflection Sweats','Red']]},
   {img:'fit4',items:[['Fleece Zip Hoodie','Wine Red with Leopard Gray'],['Striped L/S','Apricot with Black'],['Reflection Sweats','Black']]}
@@ -771,12 +778,7 @@ const FITS=[
 const FINE=matchMedia('(hover:hover) and (pointer:fine)').matches;
 let fitOn=0,fitSize=null;
 const fitParts=fit=>fit.items.map(([s,c])=>part(s,c)).filter(Boolean);
-const SPIN_N=36,SPIN_MS=2600,spinCache={};
-function spinFrames(f){if(!f.spin)return null;if(!spinCache[f.img]){spinCache[f.img]=[];for(let k=0;k<SPIN_N;k++){const im=new Image();im.decoding='async';im.src='/drop/fits/spin/'+f.img+'/'+String(k).padStart(2,'0')+'.webp';spinCache[f.img].push(im);}}return spinCache[f.img];}
-function spinModel(m){if(REDUCED||m._spinning)return;const i=[...m.parentNode.children].indexOf(m),f=FITS[i],fr=spinFrames(f);if(!fr)return;
-  const img=m.querySelector('.sf'),t0=performance.now();m._spinning=true;m.classList.add('playing');
-  (function step(now){const k=Math.min(SPIN_N-1,Math.floor((now-t0)/SPIN_MS*SPIN_N));const im=fr[k];if(im.complete&&im.naturalWidth&&img.getAttribute('src')!==im.src)img.src=im.src;
-    if(now-t0<SPIN_MS)requestAnimationFrame(step);else{m.classList.remove('playing');m._spinning=false;}})(t0);}
+function spinModel(m){if(REDUCED||m._spinning)return;const i=[...m.parentNode.children].indexOf(m);if(!FITS[i].back)return;m._spinning=true;m.classList.remove('playing');void m.offsetWidth;m.classList.add('playing');setTimeout(()=>{m.classList.remove('playing');m._spinning=false;},1950);}
 function showFit(i){
   fitOn=i;const parts=fitParts(FITS[i]);
   document.querySelectorAll('.model').forEach((m,k)=>{m.classList.toggle('on',k===i);m.setAttribute('aria-pressed',k===i);});
@@ -788,7 +790,7 @@ function showFit(i){
 }
 function buildFits(){
   const L=$('lineup');if(!L)return;
-  L.innerHTML=FITS.map((f,i)=>'<button class="model" aria-pressed="false" aria-label="Fit '+(i+1)+', '+money(partsTotal(fitParts(f)))+'"><img src="/drop/fits/'+f.img+'-sm.webp" srcset="/drop/fits/'+f.img+'-sm.webp 440w, /drop/fits/'+f.img+'.webp 880w" sizes="(max-width:820px) 64vw, 18vw" width="880" height="1168" alt="Model wearing 1DE1 fit '+(i+1)+'"'+(i<2?' fetchpriority="high"':'')+'><img class="sf" alt="" aria-hidden="true"><span class="tag">Fit 0'+(i+1)+'</span><span class="tp">'+money(partsTotal(fitParts(f)))+'</span>'+(f.spin?'<span class="hint">'+(FINE?'Hover to turn':'Tap to turn')+'</span>':'')+'</button>').join('');
+  L.innerHTML=FITS.map((f,i)=>'<button class="model" aria-pressed="false" aria-label="Fit '+(i+1)+', '+money(partsTotal(fitParts(f)))+'"><div class="turn"><img class="fr" src="/drop/fits/'+f.img+'-sm.webp" srcset="/drop/fits/'+f.img+'-sm.webp 440w, /drop/fits/'+f.img+'.webp 880w" sizes="(max-width:820px) 64vw, 18vw" width="880" height="1168" alt="Model wearing 1DE1 fit '+(i+1)+'"'+(i<2?' fetchpriority="high"':'')+'>'+(f.back?'<img class="bk" src="/drop/fits/'+f.img+'-back-sm.webp" srcset="/drop/fits/'+f.img+'-back-sm.webp 440w, /drop/fits/'+f.img+'-back.webp 880w" sizes="(max-width:820px) 64vw, 18vw" width="880" height="1168" alt="" loading="lazy">':'')+'</div><span class="tag">Fit 0'+(i+1)+'</span><span class="tp">'+money(partsTotal(fitParts(f)))+'</span>'+(f.back?'<span class="hint">'+(FINE?'Hover to turn':'Tap to turn')+'</span>':'')+'</button>').join('');
   L.querySelectorAll('.model').forEach((m,i)=>{
     if(FINE)m.addEventListener('mouseenter',()=>spinModel(m));
     m.onclick=()=>{showFit(i);spinModel(m);if(!FINE)m.scrollIntoView({behavior:REDUCED?'auto':'smooth',inline:'center',block:'nearest'});};
@@ -802,7 +804,6 @@ function buildFits(){
     [...L.children].forEach(m=>io2.observe(m));
   }
   // warm the turn clips once the page has settled, so the first hover is instant
-  if(!REDUCED)setTimeout(()=>FITS.forEach(spinFrames),2500);
   showFit(0);
   buildCloset();
 }
