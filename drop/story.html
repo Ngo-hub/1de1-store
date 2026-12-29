@@ -733,7 +733,7 @@ function build(){
   kick();
 }
 // the two bundle sets shown as outfits, matched colors
-const SET_LOOKS={'Fleece Zip Hoodie':{top:'Wine Red with Leopard Gray',pants:'Red',label:'Fleece Zip + Reflection Sweats'},'Chunky-Zip Hoodie':{top:'Black with Rose Red',pants:'Black',label:'Chunky-Zip + Reflection Sweats'}};
+const SET_LOOKS={'Fleece Zip Hoodie':{top:'Red with Leopard Gray',pants:'Red',label:'Fleece Zip + Reflection Sweats'},'Chunky-Zip Hoodie':{top:'Black with Rose Red',pants:'Black',label:'Chunky-Zip + Reflection Sweats'}};
 
 /* ---------- bag ---------- */
 function addItem(it){const ex=cart.find(c=>c.id===it.id);if(ex)ex.qty++;else cart.push(Object.assign({qty:1},it));}
@@ -778,7 +778,7 @@ const FITS=[
   {img:'fit1',back:true,spin:8,items:[['Chunky-Zip Hoodie','Navy Blue with Sky Blue'],['Layered Tee','Light Yellow'],['Reflection Sweats','Dark Gray']]},
   {img:'fit2',back:true,items:[['Striped L/S','Black with Flower Gray'],['Reflection Sweats','Black']]},
   {img:'fit3',back:true,items:[['Fleece Zip Hoodie','Black with Leopard Gray'],['Layered Tee','Black'],['Reflection Sweats','Red']]},
-  {img:'fit4',back:true,items:[['Fleece Zip Hoodie','Wine Red with Leopard Gray'],['Striped L/S','Apricot with Black'],['Reflection Sweats','Black']]}
+  {img:'fit4',back:true,items:[['Fleece Zip Hoodie','Red with Leopard Gray'],['Striped L/S','Apricot with Black'],['Reflection Sweats','Black']]}
 ];
 const FINE=matchMedia('(hover:hover) and (pointer:fine)').matches;
 let fitOn=0,fitSize=null;
