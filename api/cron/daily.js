@@ -6,6 +6,9 @@ import {
   runResearch,
   runResearchTopic,
   runResearchSynth,
+  chooseTodaysTopics,
+  getTopicsForToday,
+  allTopicKeys,
   sendIdeaCards,
   startJarvisPath,
   startShootPath,
@@ -19,8 +22,6 @@ import {
   sendResearchReportToTelegram,
   telegramRegisterWebhook,
 } from '../../lib/marketing.js';
-
-const RESEARCH_TOPIC_ORDER = ['tiktok', 'adlib', 'brands'];
 
 const SID = () => process.env.TWILIO_ACCOUNT_SID;
 const AUTH = () => process.env.TWILIO_AUTH_TOKEN;
@@ -358,39 +359,43 @@ async function kickSelf(req, action, extraQs = '') {
   ]);
 }
 
-// Research is chained because Hobby caps every function at 60s but we want
-// a real research pass with ~9 web_search uses across 3 topic domains:
-//   research   → topic:tiktok → topic:adlib → topic:brands → synth → propose
+// Research is chained because Hobby caps every function at 60s. We pick 4
+// source buckets per day from a rotating catalogue and chain them:
+//   research → topic[0] → topic[1] → topic[2] → topic[3] → synth → propose
 async function handleMarketingResearch(req, res) {
   if (!checkPasscode(req)) return res.status(401).json({ error: 'unauthorized' });
-  // Kick the first topic step asynchronously; return immediately so the
-  // caller doesn't block on the whole chain.
-  kickSelf(req, 'marketing-research-topic', `topic=${RESEARCH_TOPIC_ORDER[0]}`);
-  return res.status(200).json({
-    ok: true,
-    chained: true,
-    message: 'research chain started; see marketing:report:YYYY-MM-DD in KV or /mission for results',
-    chain: [...RESEARCH_TOPIC_ORDER.map(t => `topic:${t}`), 'synth', 'propose-ideas'],
-  });
+  try {
+    const picks = await chooseTodaysTopics();
+    kickSelf(req, 'marketing-research-topic', `topic=${picks[0]}`);
+    return res.status(200).json({
+      ok: true,
+      chained: true,
+      todays_topics: picks,
+      chain: [...picks.map(t => `topic:${t}`), 'synth', 'propose-ideas'],
+      message: 'research chain started; see marketing:report:YYYY-MM-DD in KV or /mission for results',
+    });
+  } catch (err) {
+    console.error('[cron/daily] marketing-research error:', err.message);
+    return res.status(500).json({ error: err.message });
+  }
 }
 
 async function handleMarketingResearchTopic(req, res) {
   if (!checkPasscode(req)) return res.status(401).json({ error: 'unauthorized' });
   const topic = req.query.topic;
-  if (!RESEARCH_TOPIC_ORDER.includes(topic)) {
-    return res.status(400).json({ error: `topic must be one of ${RESEARCH_TOPIC_ORDER.join(', ')}` });
+  const all = allTopicKeys();
+  if (!all.includes(topic)) {
+    return res.status(400).json({ error: `topic must be one of ${all.join(', ')}` });
   }
   try {
     const record = await runResearchTopic(topic);
-    // Chain to next topic, or to synth if this was the last one.
-    const idx = RESEARCH_TOPIC_ORDER.indexOf(topic);
-    const next = RESEARCH_TOPIC_ORDER[idx + 1];
+    // Chain to next topic in today's picked list, or to synth if last.
+    const todays = await getTopicsForToday();
+    const idx = todays.indexOf(topic);
+    const next = idx >= 0 ? todays[idx + 1] : null;
     if (req.query.chain === '1') {
-      if (next) {
-        kickSelf(req, 'marketing-research-topic', `topic=${next}`);
-      } else {
-        kickSelf(req, 'marketing-research-synth');
-      }
+      if (next) kickSelf(req, 'marketing-research-topic', `topic=${next}`);
+      else kickSelf(req, 'marketing-research-synth');
     }
     return res.status(200).json({
       ok: true,
@@ -400,7 +405,7 @@ async function handleMarketingResearchTopic(req, res) {
       next: next ? `topic:${next}` : 'synth',
     });
   } catch (err) {
-    console.error(`[cron/daily] research-topic ${topic} error:`, err.message);
+    console.error(`[cron/daily] research-topic ${req.query.topic} error:`, err.message);
     return res.status(500).json({ error: err.message });
   }
 }
