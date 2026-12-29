@@ -2,7 +2,7 @@
   "rewrites": [
     {
       "source": "/",
-      "destination": "/drop/story.html"
+      "destination": "/drop/home.html"
     },
     {
       "source": "/uni-001",
@@ -15,6 +15,10 @@
     {
       "source": "/classic",
       "destination": "/drop/index.html"
+    },
+    {
+      "source": "/home",
+      "destination": "/drop/home.html"
     }
   ],
   "crons": [
